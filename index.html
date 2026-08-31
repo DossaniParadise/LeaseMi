@@ -9,6 +9,10 @@
 <title>DPM LeaseMi</title>
 <meta name="description" content="Dossani Paradise Management — lease documents, expiration reminders and renewal calendar in one place.">
 
+<!-- Icons. The paths are RELATIVE (no leading slash) on purpose: on a GitHub
+     Pages project site the app is served from /<RepoName>/, so "/favicon.svg"
+     resolves to the domain root and 404s. "favicon.svg" resolves next to this
+     file and works on a project site, a user site and a custom domain alike. -->
 <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="shortcut icon" href="favicon.ico">
@@ -270,20 +274,34 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
 .grp-rule{flex:1;height:1px;background:var(--line)}
 .grp-count{font-family:var(--mono);font-size:11px;color:var(--ink-dim)}
 
-/* ===================== MODAL ===================== */
-.backdrop{position:fixed;inset:0;z-index:70;background:rgba(15,23,35,.5);display:none;align-items:flex-start;
-  justify-content:center;padding:22px;overflow-y:auto}
+/* ===================== MODAL =====================
+   The head and foot are frozen panes: the modal is a fixed-height flex column
+   and only .modal-body scrolls. (position:sticky can't do this here — .modal
+   has overflow:hidden, which makes it the sticky element's scroll container,
+   so the header would scroll away with the content.) */
+.backdrop{position:fixed;inset:0;z-index:70;background:rgba(15,23,35,.5);display:none;align-items:center;
+  justify-content:center;padding:22px;overflow:hidden}
 .backdrop.on{display:flex}
 .modal{background:var(--panel);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow-lg);
-  width:100%;max-width:760px;margin:auto;overflow:hidden}
-.modal.narrow{max-width:470px}
-.modal-head{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;
-  position:sticky;top:0;background:var(--panel);z-index:2}
-.modal-title{font-family:var(--disp);font-weight:800;font-size:19px;flex:1;line-height:1.2;min-width:0}
-.modal-body{padding:20px 22px;display:flex;flex-direction:column;gap:16px}
-.modal-foot{padding:15px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;
-  background:var(--panel-2);flex-wrap:wrap}
+  width:100%;max-width:780px;max-height:calc(100vh - 44px);overflow:hidden;
+  display:flex;flex-direction:column}
+.modal.narrow{max-width:490px}
+.modal-head{flex:0 0 auto;padding:15px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+  gap:10px;background:var(--panel);flex-wrap:wrap}
+.modal-title{font-family:var(--disp);font-weight:800;font-size:19px;flex:1;line-height:1.2;min-width:110px}
+.modal-body{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;
+  padding:20px;display:flex;flex-direction:column;gap:16px}
+/* Flex children shrink by default, so once the form is taller than the modal
+   the sections would squash into each other instead of scrolling. */
+.modal-body>*{flex:0 0 auto}
+.modal-foot{flex:0 0 auto;padding:13px 20px;border-top:1px solid var(--line);display:flex;gap:10px;
+  justify-content:flex-end;background:var(--panel-2);flex-wrap:wrap}
 .modal-foot .spread{margin-right:auto}
+@media(max-width:680px){
+  .backdrop{padding:10px}
+  .modal{max-height:calc(100vh - 20px)}
+  .modal-head,.modal-body,.modal-foot{padding-left:14px;padding-right:14px}
+}
 .sec{border:1px solid var(--line);border-radius:11px;overflow:hidden}
 .sec-head{background:var(--panel-2);padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
 .sec-title{font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-mid);font-weight:700;flex:1}
@@ -327,12 +345,64 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
 .bar{height:7px;border-radius:4px;background:var(--panel-3);overflow:hidden;margin-top:9px}
 .bar>i{display:block;height:100%;border-radius:4px;background:var(--lc,var(--accent));transition:width .4s}
 
+/* custom fields in the editor — the remove control appears on hover, and is
+   always visible on touch devices where there is no hover to reveal it */
+.cf-field{position:relative}
+.cf-x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink-dim);font-size:12px;line-height:1;display:grid;place-items:center;
+  opacity:0;transform:scale(.8);transition:.14s;box-shadow:var(--shadow-sm,0 1px 3px rgba(40,55,80,.14));z-index:3}
+.cf-field:hover .cf-x,.cf-x:focus-visible{opacity:1;transform:scale(1)}
+.cf-x:hover{border-color:var(--red);color:var(--red);background:rgba(220,38,38,.08)}
+@media(hover:none){.cf-x{opacity:.65;transform:scale(1)}}
+.cf-retired{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
+  background:rgba(234,115,23,.12);border-radius:4px;padding:2px 5px;margin-left:7px}
+
+/* view switcher (map / list / tiles) */
+.vtoggle{display:inline-flex;gap:3px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:3px}
+.vtab{background:transparent;border:0;border-radius:7px;padding:7px 13px;font-size:13px;font-weight:600;
+  color:var(--ink-mid);transition:.15s;white-space:nowrap}
+.vtab:hover{color:var(--accent)}
+.vtab.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(40,55,80,.14)}
+
 /* properties */
 .prop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:11px}
-.prop-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px 15px}
+.prop-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px 15px;
+  border-left:4px solid var(--pc,var(--line))}
 .prop-name{font-weight:700;font-size:14.5px;line-height:1.3}
 .prop-addr{font-size:12.5px;color:var(--ink-mid);margin-top:5px}
 .prop-foot{display:flex;gap:7px;margin-top:11px;align-items:center;flex-wrap:wrap}
+.prop-rows{display:flex;flex-direction:column;gap:6px}
+.prop-row{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);
+  border-left:4px solid var(--pc,var(--line));border-radius:9px;padding:10px 13px;transition:.14s}
+.prop-row:hover{border-color:var(--accent);border-left-color:var(--pc,var(--accent))}
+.pr-main{flex:1;min-width:0}
+.pr-name{font-weight:650;font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-addr{font-size:12px;color:var(--ink-mid);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-acts{display:flex;gap:6px;align-items:center;flex-shrink:0}
+@media(max-width:640px){.pr-addr{white-space:normal}}
+
+/* map */
+.map-wrap{position:relative;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:var(--panel-2)}
+.map-canvas{width:100%;height:520px;z-index:1}
+@media(max-width:700px){.map-canvas{height:400px}}
+.map-legend{display:flex;gap:16px;flex-wrap:wrap;padding:11px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.map-leg{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-mid)}
+.map-leg i{width:11px;height:11px;border-radius:50%;flex-shrink:0;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.map-note{padding:10px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--ink-mid)}
+.pm-wrap{background:none;border:none}
+.pm-pin{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:grid;place-items:center;cursor:pointer}
+.pm-pin span{color:#fff;font-weight:800;font-size:11px;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.leaflet-container{font:inherit}
+.leaflet-popup-content{margin:11px 13px;font:inherit}
+.lp-name{font-weight:700;font-size:14px;line-height:1.3}
+.lp-addr{font-size:12px;color:var(--ink-mid);margin-top:3px}
+
+/* active filter chip on the lease list */
+.fchip{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);border:1px solid var(--accent);
+  color:var(--accent-deep);border-radius:20px;padding:6px 8px 6px 13px;font-size:13px;font-weight:600}
+.fchip button{border:0;background:rgba(0,0,0,.07);color:inherit;width:19px;height:19px;border-radius:50%;
+  font-size:11px;line-height:1;display:grid;place-items:center}
+.fchip button:hover{background:rgba(0,0,0,.16)}
 
 /* export */
 .exp-opt{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border:1px solid var(--line);
@@ -488,6 +558,7 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         </select>
       </div>
 
+      <div id="leaseChips" style="margin-bottom:14px"></div>
       <div class="lease-list" id="leaseList"></div>
     </div>
 
@@ -555,20 +626,26 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         </div>
       </div>
 
-      <div class="grp-head">
-        <div class="grp-title">Added here</div><div class="grp-rule"></div>
-        <div class="grp-count" id="propCustomCount"></div>
+      <div class="toolbar">
+        <input class="input" id="propSearch" type="search" placeholder="Search properties, addresses, entities…">
+        <select class="input" id="propSource">
+          <option value="all">All sources</option>
+          <option value="findmi">FindMi locations</option>
+          <option value="custom">Added here</option>
+        </select>
+        <select class="input" id="propLeased">
+          <option value="all">Leased and not</option>
+          <option value="leased">Has a lease</option>
+          <option value="none">No lease on file</option>
+        </select>
+        <div class="vtoggle" id="propViewToggle" style="margin-left:auto">
+          <button class="vtab" data-pv="map">🗺 Map</button>
+          <button class="vtab" data-pv="list">☰ List</button>
+          <button class="vtab on" data-pv="tiles">▦ Tiles</button>
+        </div>
       </div>
-      <div class="prop-grid" id="propCustom"></div>
 
-      <div class="grp-head">
-        <div class="grp-title">From FindMi</div><div class="grp-rule"></div>
-        <div class="grp-count" id="propFindmiCount"></div>
-      </div>
-      <div class="toolbar" style="margin-bottom:12px">
-        <input class="input" id="propSearch" type="search" placeholder="Search FindMi locations…">
-      </div>
-      <div class="prop-grid" id="propFindmi"></div>
+      <div id="propBody"></div>
     </div>
 
     <div class="foot">LeaseMi v<span id="verLabel"></span> · Dossani Paradise Management</div>
@@ -593,8 +670,11 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
 <!-- ============================= LEASE EDITOR ============================= -->
 <div class="backdrop" id="editBack">
   <div class="modal">
+    <!-- Frozen header: the + Add field button stays put however far down the
+         form you scroll, because .modal-body is the only part that scrolls. -->
     <div class="modal-head">
       <div class="modal-title" id="editTitle">Add lease</div>
+      <button class="btn btn-ghost btn-sm" id="cfAddBtn" title="Add a field to the lease form">+ Add field</button>
       <button class="icon-btn" id="editClose">✕</button>
     </div>
     <div class="modal-body">
@@ -604,9 +684,13 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         <div class="sec-body">
           <div class="field">
             <label class="label" for="fProperty">Location</label>
-            <select class="input" id="fProperty"></select>
-            <div class="hint">Store locations come straight from FindMi. Anything else — offices, land, storage,
-              billboards — is added under <b>Properties</b> and shows up in this list too.</div>
+            <div style="display:flex;gap:8px;align-items:stretch">
+              <select class="input" id="fProperty" style="flex:1;min-width:0"></select>
+              <button class="btn btn-ghost btn-sm" id="fPropNew" style="flex:0 0 auto;white-space:nowrap">+ New</button>
+            </div>
+            <div class="hint">Store locations come straight from FindMi. For anything else — an office, a parcel of
+              land, a storage unit, a billboard easement — hit <b>+ New</b> and it's added and selected without
+              leaving this form.</div>
           </div>
           <div class="row row-2" style="margin-top:14px">
             <div class="field">
@@ -735,7 +819,7 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
       <div class="sec">
         <div class="sec-head">
           <div class="sec-title">Additional details</div>
-          <button class="btn btn-ghost btn-xs" id="cfManageBtn">⚙ Manage fields</button>
+          <span class="grp-count">hover a field for ✕ to retire it</span>
         </div>
         <div class="sec-body">
           <div id="cfList"></div>
@@ -794,6 +878,19 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         <label class="label" for="pRef">Reference / unit number (optional)</label>
         <input class="input" id="pRef" type="text">
       </div>
+      <div class="row row-2">
+        <div class="field">
+          <label class="label" for="pLat">Latitude (optional)</label>
+          <input class="input" id="pLat" type="number" step="any" placeholder="29.7604">
+        </div>
+        <div class="field">
+          <label class="label" for="pLng">Longitude (optional)</label>
+          <input class="input" id="pLng" type="number" step="any" placeholder="-95.3698">
+        </div>
+      </div>
+      <div class="hint" style="margin-top:-6px">Coordinates are only needed to put this property on the Properties
+        map. Right-click the spot in Google Maps and the first line of the menu is the pair — paste latitude in the
+        left box, longitude in the right.</div>
       <div class="field">
         <label class="label" for="pNotes">Notes</label>
         <textarea class="input" id="pNotes"></textarea>
@@ -849,6 +946,36 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
     <div class="modal-foot">
       <button class="btn btn-ghost" id="fieldCancel">Cancel</button>
       <button class="btn btn-primary" id="fieldSave">Save fields</button>
+    </div>
+  </div>
+</div>
+
+<!-- =================== ADD FIELD (compact, from the editor header) =================== -->
+<div class="backdrop" id="addFieldBack">
+  <div class="modal narrow">
+    <div class="modal-head">
+      <div class="modal-title">Add a field</div>
+      <button class="icon-btn" id="afClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="hint">This changes the default lease form: the field appears on this lease and on every lease
+        you open from now on. It is never required.</div>
+      <div class="field">
+        <label class="label" for="afLabel">Field name</label>
+        <input class="input" id="afLabel" type="text" placeholder="e.g. Parcel number" autocomplete="off">
+      </div>
+      <div class="field">
+        <label class="label" for="afType">Kind of value</label>
+        <select class="input" id="afType"></select>
+      </div>
+      <div class="field hidden" id="afOptWrap">
+        <label class="label" for="afOptions">Choices (one per line)</label>
+        <textarea class="input" id="afOptions" placeholder="Triple net&#10;Gross&#10;Modified gross"></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="afCancel">Cancel</button>
+      <button class="btn btn-primary" id="afSave">Add field</button>
     </div>
   </div>
 </div>
@@ -986,7 +1113,10 @@ let FINDMI = {};        // restaurantId -> store record from the alignment maste
 let FINDMI_STATE = "idle";
 let VIEW = "dashboard";
 let SEARCH = "", F_STATUS = "all", F_TYPE = "all", SORT = "expiry";
-let PROP_SEARCH = "";
+let F_PROP = "";        // lease list narrowed to one property
+let PROP_SEARCH = "", PROP_SOURCE = "all", PROP_LEASED = "all";
+let PROP_VIEW = "tiles";
+try { const v = localStorage.getItem("leasemi_prop_view"); if (["map","list","tiles"].includes(v)) PROP_VIEW = v; } catch (e) {}
 let SHOW_DISMISSED = false;
 let FIELDS = [];        // custom field definitions from site/fields
 let unsubLeases = null, unsubProps = null, unsubFields = null;
@@ -1004,11 +1134,22 @@ const FIELD_TYPES = {
 };
 function normalizeFields(list){
   return (Array.isArray(list) ? list : []).map((f, i) => ({
-    id:      f && f.id ? String(f.id) : ("f" + i),
-    label:   f && f.label ? String(f.label) : "Untitled field",
-    type:    f && FIELD_TYPES[f.type] ? f.type : "text",
-    options: Array.isArray(f && f.options) ? f.options.map(String).filter(Boolean) : []
+    id:       f && f.id ? String(f.id) : ("f" + i),
+    label:    f && f.label ? String(f.label) : "Untitled field",
+    type:     f && FIELD_TYPES[f.type] ? f.type : "text",
+    options:  Array.isArray(f && f.options) ? f.options.map(String).filter(Boolean) : [],
+    archived: !!(f && f.archived)
   })).filter(f => f.id);
+}
+/* Retiring a field takes it off the form for everything going forward, but the
+   definition is kept so leases that already carry a value still have something
+   to label it with. Hence: active fields show on every lease; a retired field
+   shows only where a value for it already exists. */
+function activeFields(){  return FIELDS.filter(f => !f.archived); }
+function retiredFields(){ return FIELDS.filter(f => f.archived); }
+function fieldsForLease(l){
+  const c = (l && l.custom) || {};
+  return FIELDS.filter(f => !f.archived || (c[f.id] !== undefined && c[f.id] !== ""));
 }
 function fieldValueText(f, v){
   if (v === undefined || v === null || v === "") return "";
@@ -1084,7 +1225,8 @@ function customList(){
       name: p.name || "Untitled property",
       rawName: p.name || "Untitled property",
       address: (p.address || "").trim(),
-      entity: "", manager: "", notes: p.notes || ""
+      entity: "", manager: "", notes: p.notes || "",
+      lat: p.latitude, lng: p.longitude
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1345,9 +1487,12 @@ async function saveFields(list){
   }, { merge: true });
 }
 async function saveProperty(p){
+  if (!fbReady || !fbAuth.currentUser) throw new Error("You're signed out. Sign in again.");
   const id = p.id || fbDb.collection(PROPS_COL).doc().id;
   await fbDb.collection(PROPS_COL).doc(id).set({
     name: p.name, address: p.address, ref: p.ref, notes: p.notes,
+    latitude:  p.latitude  === "" ? null : Number(p.latitude),
+    longitude: p.longitude === "" ? null : Number(p.longitude),
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     updatedBy: (fbAuth.currentUser && fbAuth.currentUser.email) || ""
   }, { merge: true });
@@ -1389,11 +1534,13 @@ function renderFindmiState(){
   const n = Object.keys(FINDMI).length;
   const el = $("propMeta");
   if (!el) return;
+  const own = customList().length;
+  const mine = own ? " · " + own + " added here" : "";
   const map = {
-    loading: ["Contacting FindMi…", ""],
-    live:    [n + " locations · live from FindMi", "live"],
-    cached:  [n + " locations · last saved copy, FindMi unreachable", "off"],
-    offline: ["FindMi unreachable and nothing cached", "off"],
+    loading: ["Contacting FindMi…" + mine, ""],
+    live:    [(n + own) + " properties · " + n + " live from FindMi" + mine, "live"],
+    cached:  [(n + own) + " properties · " + n + " from the last saved FindMi copy" + mine, "off"],
+    offline: ["FindMi unreachable and nothing cached" + mine, "off"],
     idle:    ["", ""]
   };
   const [txt] = map[FINDMI_STATE] || map.idle;
@@ -1536,7 +1683,7 @@ function matches(l, q){
   const p = leaseProperty(l);
   const hay = [p.name, p.address, p.storeNumber, l.label, l.landlord, l.contactName,
     l.contactEmail, l.notes, l.renewalOptions, LEASE_TYPES[l.leaseType]]
-    .concat(FIELDS.map(f => fieldValueText(f, (l.custom || {})[f.id])))
+    .concat(fieldsForLease(l).map(f => fieldValueText(f, (l.custom || {})[f.id])))
     .filter(Boolean).join(" ").toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
 }
@@ -1552,7 +1699,16 @@ function renderLeases(){
 
   let rows = all.filter(l => matches(l, SEARCH))
     .filter(l => F_STATUS === "all" || statusOf(l) === F_STATUS)
-    .filter(l => F_TYPE === "all" || l.leaseType === F_TYPE);
+    .filter(l => F_TYPE === "all" || l.leaseType === F_TYPE)
+    .filter(l => !F_PROP || l.propertyKey === F_PROP);
+
+  // The property filter arrives from a map pin or a property row, where there
+  // is no dropdown to show it in — so it gets a chip you can see and clear.
+  const fp = F_PROP ? propByKey(F_PROP) : null;
+  $("leaseChips").innerHTML = F_PROP
+    ? '<span class="fchip">' + esc(fp ? fp.name : "Selected property") +
+      '<button data-clear-prop="1" aria-label="Clear the property filter">✕</button></span>'
+    : "";
 
   const big = 99999999;
   rows.sort((a, b) => {
@@ -1565,7 +1721,7 @@ function renderLeases(){
   });
 
   $("leasesMeta").textContent = rows.length + " of " + all.length + " leases" +
-    (SEARCH || F_STATUS !== "all" || F_TYPE !== "all" ? " (filtered)" : "");
+    (SEARCH || F_STATUS !== "all" || F_TYPE !== "all" || F_PROP ? " (filtered)" : "");
 
   $("leaseList").innerHTML = rows.length
     ? rows.map(leaseCard).join("")
@@ -1635,39 +1791,172 @@ function openNotif(on){
 }
 
 /* ------------------------------ properties ------------------------------ */
+/* ------------------------------ properties ------------------------------
+   One list, three ways to look at it. Every property carries its lease count
+   and the status of its most urgent lease, which is what colours the tile,
+   the row stripe and the map pin. */
+const PROP_RANK = { expired:0, critical:1, warning:2, watch:3, ok:4, none:5 };
+
+function propertyRows(){
+  const count = {}, worst = {};
+  Object.values(LEASES).forEach(l => {
+    const k = l.propertyKey;
+    count[k] = (count[k] || 0) + 1;
+    const st = statusOf(l);
+    if (worst[k] === undefined || PROP_RANK[st] < PROP_RANK[worst[k]]) worst[k] = st;
+  });
+  const q = PROP_SEARCH.toLowerCase();
+  return allProperties()
+    .map(p => ({ ...p, leases: count[p.key] || 0, status: worst[p.key] || null }))
+    .filter(p => PROP_SOURCE === "all" || p.source === PROP_SOURCE)
+    .filter(p => PROP_LEASED === "all" || (PROP_LEASED === "leased" ? p.leases > 0 : p.leases === 0))
+    .filter(p => !q || (p.name + " " + p.address + " " + p.entity + " " + p.manager + " " + p.storeNumber)
+      .toLowerCase().includes(q));
+}
+function propColor(p){ return p.status ? STATUS[p.status].color : "var(--s-none)"; }
+function propCoords(p){
+  const lat = parseFloat(p.lat), lng = parseFloat(p.lng);
+  return (isFinite(lat) && isFinite(lng) && (lat || lng)) ? { lat, lng } : null;
+}
+function propActions(p){
+  return '<button class="btn btn-ghost btn-xs" data-new-lease-for="' + esc(p.key) + '">+ Lease</button>' +
+    (p.leases ? '<button class="btn btn-ghost btn-xs" data-prop-leases="' + esc(p.key) + '">View ' + p.leases + '</button>' : '') +
+    (p.source === "custom" ? '<button class="btn btn-ghost btn-xs" data-edit-prop="' + esc(p.id) + '">Edit</button>' : '');
+}
+
 function renderProperties(){
   renderFindmiState();
-  const custom = customList();
-  const usage = {};
-  Object.values(LEASES).forEach(l => { usage[l.propertyKey] = (usage[l.propertyKey] || 0) + 1; });
+  const rows = propertyRows();
+  const total = allProperties().length;
 
-  $("propCustomCount").textContent = custom.length + " propert" + (custom.length === 1 ? "y" : "ies");
-  $("propCustom").innerHTML = custom.length
-    ? custom.map(p =>
-      '<div class="prop-card"><div class="prop-name">' + esc(p.name) + '</div>' +
-      '<div class="prop-addr">' + esc(p.address || "No address on file") + '</div>' +
-      '<div class="prop-foot">' +
-        '<span class="tag">' + (usage[p.key] || 0) + ' lease' + ((usage[p.key] || 0) === 1 ? "" : "s") + '</span>' +
-        (p.storeNumber ? '<span class="tag">Ref ' + esc(p.storeNumber) + '</span>' : '') +
-        '<button class="btn btn-ghost btn-xs" style="margin-left:auto" data-edit-prop="' + esc(p.id) + '">Edit</button>' +
-      '</div></div>').join("")
-    : '<div class="empty" style="grid-column:1/-1;padding:34px"><div>Nothing added here yet — everything is coming from FindMi.</div></div>';
+  document.querySelectorAll("#propViewToggle .vtab")
+    .forEach(b => b.classList.toggle("on", b.dataset.pv === PROP_VIEW));
 
-  const q = PROP_SEARCH.toLowerCase();
-  const stores = findmiList().filter(p => !q ||
-    (p.name + " " + p.address + " " + p.entity + " " + p.manager).toLowerCase().includes(q));
-  $("propFindmiCount").textContent = stores.length + " of " + findmiList().length;
-  $("propFindmi").innerHTML = stores.length
-    ? stores.slice(0, 400).map(p =>
-      '<div class="prop-card"><div class="prop-name">' + esc(p.name) + '</div>' +
-      '<div class="prop-addr">' + esc(p.address || "No address on file") + '</div>' +
-      '<div class="prop-foot">' +
-        '<span class="tag">' + (usage[p.key] || 0) + ' lease' + ((usage[p.key] || 0) === 1 ? "" : "s") + '</span>' +
-        (p.entity ? '<span class="tag">' + esc(p.entity) + '</span>' : '') +
-        '<button class="btn btn-ghost btn-xs" style="margin-left:auto" data-new-lease-for="' + esc(p.key) + '">+ Lease</button>' +
-      '</div></div>').join("")
-    : '<div class="empty" style="grid-column:1/-1;padding:34px"><div>' +
-      (FINDMI_STATE === "offline" ? "FindMi is unreachable right now." : "No locations match that search.") + '</div></div>';
+  const body = $("propBody");
+  if (!rows.length) {
+    body.innerHTML = '<div class="empty"><div class="big">' + (total ? "\u{1F50D}" : "\u{1F5FA}") + '</div>' +
+      '<h3>' + (total ? "No properties match those filters" : "No properties yet") + '</h3><div>' +
+      (total ? "Clear the search or widen the filters."
+             : (FINDMI_STATE === "offline" ? "FindMi is unreachable and nothing is cached — add a property by hand to get going."
+                                           : "Add one with <b>+ Add property</b>.")) + '</div></div>';
+    destroyPropMap();
+    return;
+  }
+
+  if (PROP_VIEW === "tiles") {
+    destroyPropMap();
+    body.innerHTML = '<div class="prop-grid">' + rows.map(p =>
+      '<div class="prop-card" style="--pc:' + propColor(p) + '">' +
+        '<div class="prop-name">' + esc(p.name) + '</div>' +
+        '<div class="prop-addr">' + esc(p.address || "No address on file") + '</div>' +
+        '<div class="prop-foot">' +
+          '<span class="tag">' + p.leases + ' lease' + (p.leases === 1 ? "" : "s") + '</span>' +
+          (p.status ? '<span class="tag" style="color:' + propColor(p) + ';background:color-mix(in srgb,' +
+            propColor(p) + ' 12%,transparent)"><span class="dot"></span>' + esc(STATUS[p.status].label) + '</span>' : '') +
+          (p.source === "custom" ? '<span class="tag custom">Added here</span>'
+                                 : (p.entity ? '<span class="tag">' + esc(p.entity) + '</span>' : '')) +
+        '</div>' +
+        '<div class="prop-foot" style="margin-top:8px">' + propActions(p) + '</div>' +
+      '</div>').join("") + '</div>';
+
+  } else if (PROP_VIEW === "list") {
+    destroyPropMap();
+    body.innerHTML = '<div class="prop-rows">' + rows.map(p =>
+      '<div class="prop-row" style="--pc:' + propColor(p) + '">' +
+        '<div class="pr-main">' +
+          '<div class="pr-name">' + esc(p.name) +
+            (p.source === "custom" ? ' <span class="tag custom">Added here</span>' : '') + '</div>' +
+          '<div class="pr-addr">' + esc([p.address, p.entity].filter(Boolean).join(" · ") || "No address on file") + '</div>' +
+        '</div>' +
+        '<span class="tag">' + p.leases + '</span>' +
+        (p.status ? '<span class="pill" style="color:' + propColor(p) + ';background:color-mix(in srgb,' +
+          propColor(p) + ' 12%,transparent)"><span class="dot"></span>' + esc(STATUS[p.status].label) + '</span>' : '') +
+        '<div class="pr-acts">' + propActions(p) + '</div>' +
+      '</div>').join("") + '</div>';
+
+  } else {
+    const mapped = rows.filter(propCoords);
+    const legend = [["expired","Expired"],["critical","\u2264 30 days"],["warning","\u2264 90 days"],
+                    ["watch","\u2264 180 days"],["ok","Active"],["none","No lease"]]
+      .map(([k, lbl]) => '<div class="map-leg"><i style="background:' +
+        (k === "none" ? "var(--s-none)" : STATUS[k].color) + '"></i>' + esc(lbl) + '</div>').join("");
+    const missing = rows.length - mapped.length;
+    body.innerHTML =
+      '<div class="map-wrap"><div class="map-canvas" id="propMapCanvas"></div>' +
+      (missing ? '<div class="map-note">' + missing + ' of ' + rows.length +
+        ' propert' + (missing === 1 ? "y has" : "ies have") + ' no coordinates on file, so ' +
+        (missing === 1 ? "it isn't" : "they aren't") + ' pinned. FindMi holds them for stores; for anything ' +
+        'added here, put them in with <b>Edit</b>.</div>' : '') +
+      '<div class="map-legend">' + legend + '</div></div>';
+    drawPropMap(mapped);
+  }
+}
+
+/* ---- Leaflet, loaded on demand (same pattern and CDN as FixMi) ---- */
+let PROPMAP = null, PROPMAP_SIG = "", _leafletP = null;
+function ensureLeaflet(){
+  if (window.L && window.L.map) return Promise.resolve(true);
+  if (_leafletP) return _leafletP;
+  _leafletP = new Promise(res => {
+    if (!document.getElementById("__leaflet_css")) {
+      const css = document.createElement("link");
+      css.id = "__leaflet_css"; css.rel = "stylesheet";
+      css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(css);
+    }
+    const sc = document.createElement("script");
+    sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    sc.onload  = () => res(!!(window.L && window.L.map));
+    sc.onerror = () => { _leafletP = null; res(false); };
+    document.head.appendChild(sc);
+  });
+  return _leafletP;
+}
+function destroyPropMap(){
+  if (PROPMAP) { try { PROPMAP.remove(); } catch (e) {} PROPMAP = null; PROPMAP_SIG = ""; }
+}
+function pinHtml(p){
+  const size = p.leases ? 26 : 13;
+  return '<div class="pm-pin" style="width:' + size + 'px;height:' + size + 'px;background:' + propColor(p) +
+    ';opacity:' + (p.leases ? .95 : .55) + '">' + (p.leases ? "<span>" + p.leases + "</span>" : "") + '</div>';
+}
+async function drawPropMap(points){
+  const host = $("propMapCanvas");
+  if (!host) return;
+  if (!await ensureLeaflet()) {
+    host.outerHTML = '<div class="empty" style="border:0"><div class="big">\u{1F5FA}</div>' +
+      '<h3>The map library didn\'t load</h3><div>Check the connection, or use List or Tiles instead.</div></div>';
+    return;
+  }
+  if (!$("propMapCanvas")) return;   // view switched while the script was loading
+
+  // Rebuilding on every snapshot would fight the user's pan and zoom, so only
+  // redraw when the pins themselves actually changed.
+  const sig = points.map(p => p.key + ":" + p.leases + ":" + p.status + ":" + p.lat + "," + p.lng).join("|");
+  if (PROPMAP && PROPMAP_SIG === sig && PROPMAP.getContainer() === host) { PROPMAP.invalidateSize(); return; }
+  destroyPropMap();
+  PROPMAP_SIG = sig;
+
+  PROPMAP = L.map(host, { zoomControl: true, scrollWheelZoom: false });
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    { maxZoom: 19, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" }).addTo(PROPMAP);
+
+  const bounds = [];
+  points.forEach(p => {
+    const c = propCoords(p), size = p.leases ? 26 : 13;
+    const m = L.marker([c.lat, c.lng], {
+      icon: L.divIcon({ className: "pm-wrap", html: pinHtml(p), iconSize: [size, size], iconAnchor: [size/2, size/2] }),
+      riseOnHover: true
+    }).addTo(PROPMAP);
+    m.bindTooltip(p.name + " — " + p.leases + " lease" + (p.leases === 1 ? "" : "s"),
+      { direction: "top", offset: [0, -10] });
+    m.bindPopup('<div class="lp-name">' + esc(p.name) + '</div>' +
+      '<div class="lp-addr">' + esc(p.address || "No address on file") + '</div>' +
+      '<div class="prop-foot" style="margin-top:9px">' + propActions(p) + '</div>');
+    bounds.push([c.lat, c.lng]);
+  });
+  if (bounds.length) PROPMAP.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
+  setTimeout(() => { try { PROPMAP.invalidateSize(); } catch (e) {} }, 130);
 }
 
 /* Property <select>s: the lease editor and the export scope picker. */
@@ -1682,6 +1971,13 @@ function fillPropertySelects(){
     html += '<optgroup label="FindMi locations">' +
       stores.map(p => '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.address ? " — " + esc(p.address) : "") + '</option>').join("") + '</optgroup>';
     if (sel.innerHTML !== html) { sel.innerHTML = html; if (cur) sel.value = cur; }
+    // A property just created from the lease form: select it now that it's in
+    // the list, and mirror it onto the draft so a save picks it up.
+    if (PENDING_PROP_KEY && [...sel.options].some(o => o.value === PENDING_PROP_KEY)) {
+      sel.value = PENDING_PROP_KEY;
+      if (DRAFT) DRAFT.propertyKey = PENDING_PROP_KEY;
+      PENDING_PROP_KEY = null;
+    }
   }
   const ex = $("expLease");
   if (ex) {
@@ -1709,6 +2005,7 @@ function blankLease(propertyKey){
 
 function openEditor(lease){
   DRAFT = JSON.parse(JSON.stringify(lease));
+  PENDING_PROP_KEY = null;   // never let a stale pick from a past edit leak in
   $("editTitle").textContent = DRAFT.id ? "Edit lease" : "Add lease";
   $("editDelete").classList.toggle("hidden", !DRAFT.id);
 
@@ -1730,6 +2027,10 @@ function openEditor(lease){
 
   renderDraftReminders();
   renderDraftDocs();
+  // Wipe the previous lease's inputs before the first render: renderDraftCustom
+  // harvests whatever is in #cfList into the draft, so leaving the old nodes up
+  // would copy the last lease's values onto this one.
+  $("cfList").innerHTML = "";
   renderDraftCustom();
   $("editBack").classList.add("on");
 }
@@ -1816,17 +2117,20 @@ function renderDraftCustom(){
   if (!DRAFT) return;
   harvestCustom();
   const vals = DRAFT.custom || {};
+  const shown = fieldsForLease(DRAFT);
 
-  if (!FIELDS.length) {
-    $("cfList").innerHTML = '<div class="hint">No extra fields yet. Use <b>Manage fields</b> to add whatever ' +
-      'else you track — parcel number, guarantor, insurance certificate, CAM cap. Anything you add shows up ' +
-      'on every lease from then on, and none of it is ever required.</div>';
+  if (!shown.length) {
+    $("cfList").innerHTML = '<div class="hint">No extra fields yet. <b>+ Add field</b> at the top of this window ' +
+      'adds whatever else you track — parcel number, guarantor, insurance certificate, CAM cap — to this lease ' +
+      'and every lease after it. Nothing you add is ever required.</div>';
     return;
   }
 
   const one = f => {
     const v = vals[f.id] == null ? "" : String(vals[f.id]);
-    const lbl = '<label class="label" for="cf_' + esc(f.id) + '">' + esc(f.label) + '</label>';
+    const lbl = '<label class="label" for="cf_' + esc(f.id) + '">' + esc(f.label) +
+      (f.archived ? '<span class="cf-retired" title="Retired — kept because this lease has a value">retired</span>' : '') +
+      '</label>';
     let input;
     if (f.type === "textarea") {
       input = '<textarea class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '">' + esc(v) + '</textarea>';
@@ -1842,10 +2146,75 @@ function renderDraftCustom(){
       input = '<input class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '" type="' + t + '"' + step +
         ' value="' + esc(v) + '">';
     }
-    return '<div class="field"' + (f.type === "textarea" ? ' style="grid-column:1/-1"' : "") + '>' + lbl + input + '</div>';
+    // The ✕ retires the field everywhere going forward; a field that is already
+    // retired has nothing left to remove, so it doesn't get one.
+    const x = f.archived ? ""
+      : '<button class="cf-x" data-cf-del="' + esc(f.id) + '" title="Remove this field from future leases" ' +
+        'aria-label="Remove the ' + esc(f.label) + ' field">✕</button>';
+    return '<div class="field cf-field"' + (f.type === "textarea" ? ' style="grid-column:1/-1"' : "") + '>' +
+      x + lbl + input + '</div>';
   };
 
-  $("cfList").innerHTML = '<div class="row row-2">' + FIELDS.map(one).join("") + '</div>';
+  $("cfList").innerHTML = '<div class="row row-2">' + shown.map(one).join("") + '</div>';
+}
+
+/* Retire a field from the form. The definition and every stored value survive —
+   this only stops it appearing on leases that don't already use it. */
+async function retireField(id){
+  const f = FIELDS.find(x => x.id === id);
+  if (!f) return;
+  const n = Object.values(LEASES).filter(l => (l.custom || {})[f.id]).length;
+  const msg = 'Remove "' + f.label + '" from the lease form?\n\n' +
+    'It stops appearing on new leases and on any lease that has no value in it.' +
+    (n ? '\n\nThe ' + n + ' lease' + (n === 1 ? '' : 's') + ' that already have a value keep the field and the value.' : '') +
+    '\n\nYou can bring it back later from Properties → Lease fields.';
+  if (!confirm(msg)) return;
+  harvestCustom();
+  try {
+    await saveFields(FIELDS.map(x => x.id === id ? { ...x, archived: true } : x));
+    toast('"' + f.label + '" removed from future leases');
+  } catch (e) { toast(e.message || "Couldn't remove that field", "err"); }
+}
+
+/* ---- the compact "+ Add field" from the editor's frozen header ---- */
+function openAddField(){
+  harvestCustom();
+  $("afType").innerHTML = Object.keys(FIELD_TYPES)
+    .map(k => '<option value="' + k + '">' + esc(FIELD_TYPES[k]) + '</option>').join("");
+  $("afLabel").value = ""; $("afOptions").value = "";
+  $("afOptWrap").classList.add("hidden");
+  $("addFieldBack").classList.add("on");
+  setTimeout(() => $("afLabel").focus(), 60);
+}
+function closeAddField(){ $("addFieldBack").classList.remove("on"); }
+async function commitAddField(){
+  const label = $("afLabel").value.trim();
+  const type  = $("afType").value;
+  if (!label) { toast("Give the field a name", "err"); return; }
+  if (activeFields().some(f => f.label.toLowerCase() === label.toLowerCase())) {
+    toast("A field with that name is already on the form", "err"); return;
+  }
+  const options = type === "choice"
+    ? $("afOptions").value.split("\n").map(s => s.trim()).filter(Boolean) : [];
+  if (type === "choice" && options.length < 2) { toast("Give the list at least two choices", "err"); return; }
+
+  // Retiring then re-adding the same name brings the old field (and its stored
+  // values) back rather than creating a second one that shadows it.
+  const revive = retiredFields().find(f => f.label.toLowerCase() === label.toLowerCase() && f.type === type);
+  const next = revive
+    ? FIELDS.map(f => f.id === revive.id ? { ...f, archived: false, options } : f)
+    : FIELDS.concat([{ id: uid("f"), label, type, options, archived: false }]);
+
+  harvestCustom();
+  const btn = $("afSave");
+  btn.disabled = true; btn.textContent = "Adding…";
+  try {
+    await saveFields(next);
+    closeAddField();
+    toast(revive ? '"' + label + '" restored to the form' : '"' + label + '" added to every lease');
+  } catch (e) {
+    toast(e.message || "Couldn't add that field", "err");
+  } finally { btn.disabled = false; btn.textContent = "Add field"; }
 }
 
 /* ---- the field manager ---- */
@@ -1867,17 +2236,36 @@ function renderFieldDraft(){
   Object.values(LEASES).forEach(l => {
     Object.entries(l.custom || {}).forEach(([k, v]) => { if (v !== "" && v != null) used[k] = (used[k] || 0) + 1; });
   });
-  $("fdCount").textContent = FIELD_DRAFT.length + " field" + (FIELD_DRAFT.length === 1 ? "" : "s");
-  $("fdList").innerHTML = FIELD_DRAFT.length ? FIELD_DRAFT.map((f, i) =>
+  const live = FIELD_DRAFT.filter(f => !f.archived);
+  const gone = FIELD_DRAFT.filter(f => f.archived);
+  const idx  = f => FIELD_DRAFT.indexOf(f);
+
+  $("fdCount").textContent = live.length + " on the form" + (gone.length ? " · " + gone.length + " retired" : "");
+  $("fdList").innerHTML = (live.length ? live.map((f, i) =>
     '<div class="rem-row">' +
-      '<input class="input" style="flex:1;min-width:150px" data-fd-label="' + i + '" value="' + esc(f.label) + '">' +
+      '<input class="input" style="flex:1;min-width:150px" data-fd-label="' + idx(f) + '" value="' + esc(f.label) + '">' +
       '<span class="rem-when">' + esc(FIELD_TYPES[f.type]) + '</span>' +
       (used[f.id] ? '<span class="tag">' + used[f.id] + ' filled</span>' : '') +
-      '<button class="btn btn-ghost btn-xs" data-fd-up="' + i + '"' + (i === 0 ? " disabled" : "") + '>↑</button>' +
-      '<button class="btn btn-ghost btn-xs" data-fd-down="' + i + '"' + (i === FIELD_DRAFT.length - 1 ? " disabled" : "") + '>↓</button>' +
-      '<button class="btn btn-ghost btn-xs" data-fd-del="' + i + '">Remove</button>' +
+      '<button class="btn btn-ghost btn-xs" data-fd-up="' + idx(f) + '"' + (i === 0 ? " disabled" : "") + '>↑</button>' +
+      '<button class="btn btn-ghost btn-xs" data-fd-down="' + idx(f) + '"' + (i === live.length - 1 ? " disabled" : "") + '>↓</button>' +
+      '<button class="btn btn-ghost btn-xs" data-fd-retire="' + idx(f) + '">Retire</button>' +
     '</div>').join("")
-    : '<div class="hint">Nothing yet. Add your first field below.</div>';
+    : '<div class="hint">Nothing on the form yet. Add your first field below.</div>') +
+
+    (gone.length
+      ? '<div class="grp-head"><div class="grp-title">Retired</div><div class="grp-rule"></div>' +
+        '<div class="grp-count">' + gone.length + '</div></div>' +
+        '<div class="hint" style="margin-bottom:9px">Off the form, but still showing on the leases that have a ' +
+        'value. Restore puts one back on every lease; Delete drops the definition for good, which leaves any ' +
+        'stored values orphaned and unlabelled.</div>' +
+        gone.map(f =>
+        '<div class="rem-row">' +
+          '<span class="rem-date"><b>' + esc(f.label) + '</b> · ' + esc(FIELD_TYPES[f.type]) + '</span>' +
+          (used[f.id] ? '<span class="tag">' + used[f.id] + ' still filled</span>' : '') +
+          '<button class="btn btn-ghost btn-xs" data-fd-restore="' + idx(f) + '">Restore</button>' +
+          '<button class="btn btn-ghost btn-xs" data-fd-del="' + idx(f) + '">Delete</button>' +
+        '</div>').join("")
+      : "");
 }
 function harvestFieldLabels(){
   document.querySelectorAll("#fdList [data-fd-label]").forEach(el => {
@@ -1997,7 +2385,8 @@ function openLeaseDetail(id){
   push("Contact", esc([l.contactName, l.contactEmail, l.contactPhone].filter(Boolean).join(" · ")));
   // Custom fields, in the order they're arranged in the field manager. A blank
   // one simply doesn't appear — that's what "not mandatory" has to mean here.
-  FIELDS.forEach(f => push(f.label, esc(fieldValueText(f, (l.custom || {})[f.id])).replace(/\n/g, "<br>")));
+  fieldsForLease(l).forEach(f => push(f.label + (f.archived ? " (retired)" : ""),
+    esc(fieldValueText(f, (l.custom || {})[f.id])).replace(/\n/g, "<br>")));
   push("Notes", esc(l.notes).replace(/\n/g, "<br>"));
   push("Last updated", l.updatedAt ? esc(new Date(l.updatedAt).toLocaleString("en-US")) +
     (l.updatedBy ? " by " + esc(l.updatedBy) : "") : "");
@@ -2037,19 +2426,28 @@ function closeDetail(){ $("viewBack").classList.remove("on"); VIEWING = null; }
 
 /* ============================ PROPERTY EDITOR ============================ */
 let PROP_DRAFT = null;
-function openPropEditor(id){
+let PROP_FROM_LEASE = false;   // opened with "+ New" from inside the lease editor
+let PENDING_PROP_KEY = null;   // select this property once the list refreshes
+
+function openPropEditor(id, opts){
   const p = id ? PROPS[id] : null;
+  PROP_FROM_LEASE = !!(opts && opts.fromLease);
   PROP_DRAFT = { id: id || "", name: p ? p.name : "", address: p ? p.address : "",
-                 ref: p ? p.ref : "", notes: p ? p.notes : "" };
+                 ref: p ? p.ref : "", notes: p ? p.notes : "",
+                 latitude: p && p.latitude != null ? p.latitude : "",
+                 longitude: p && p.longitude != null ? p.longitude : "" };
   $("propTitle").textContent = id ? "Edit property" : "Add property";
   $("pName").value  = PROP_DRAFT.name || "";
   $("pAddr").value  = PROP_DRAFT.address || "";
   $("pRef").value   = PROP_DRAFT.ref || "";
+  $("pLat").value   = PROP_DRAFT.latitude;
+  $("pLng").value   = PROP_DRAFT.longitude;
   $("pNotes").value = PROP_DRAFT.notes || "";
-  $("propDelete").classList.toggle("hidden", !id);
+  $("propDelete").classList.toggle("hidden", !id || PROP_FROM_LEASE);
   $("propBack").classList.add("on");
+  setTimeout(() => { if (!id) $("pName").focus(); }, 60);
 }
-function closePropEditor(){ $("propBack").classList.remove("on"); PROP_DRAFT = null; }
+function closePropEditor(){ $("propBack").classList.remove("on"); PROP_DRAFT = null; PROP_FROM_LEASE = false; }
 
 /* ========================== CALENDAR (.ics) EXPORT ==========================
    RFC 5545. Every event is an all-day VEVENT with a stable UID, so re-importing
@@ -2100,7 +2498,7 @@ function leaseDescription(l, extraFirstLine){
   if (l.landlord) lines.push("Landlord: " + l.landlord);
   const contact = [l.contactName, l.contactEmail, l.contactPhone].filter(Boolean).join(" · ");
   if (contact) lines.push("Contact: " + contact);
-  FIELDS.forEach(f => {
+  fieldsForLease(l).forEach(f => {
     const v = fieldValueText(f, (l.custom || {})[f.id]);
     if (v) lines.push(f.label + ": " + v);
   });
@@ -2376,6 +2774,20 @@ function bind(){
 
     const nl = e.target.closest("[data-new-lease-for]");
     if (nl) { openEditor(blankLease(nl.dataset.newLeaseFor)); return; }
+
+    // Property -> its leases. Works from a tile, a list row or a map popup.
+    const pl = e.target.closest("[data-prop-leases]");
+    if (pl) {
+      F_PROP = pl.dataset.propLeases;
+      F_STATUS = "all"; F_TYPE = "all"; SEARCH = "";
+      $("filterStatus").value = "all"; $("filterType").value = "all"; $("searchBox").value = "";
+      setView("leases"); renderLeases();
+      return;
+    }
+    if (e.target.closest("[data-clear-prop]")) { F_PROP = ""; renderLeases(); return; }
+
+    const cfd = e.target.closest("[data-cf-del]");
+    if (cfd) { retireField(cfd.dataset.cfDel); return; }
   });
 
   /* --- lease detail --- */
@@ -2408,8 +2820,14 @@ function bind(){
     DRAFT.reminders = DRAFT.reminders.filter(r => r.id !== b.dataset.delRem);
     renderDraftReminders();
   });
-  $("cfManageBtn").addEventListener("click", openFieldManager);
   $("fieldsBtn").addEventListener("click", openFieldManager);
+  $("cfAddBtn").addEventListener("click", openAddField);
+  $("afClose").addEventListener("click", closeAddField);
+  $("afCancel").addEventListener("click", closeAddField);
+  $("afSave").addEventListener("click", commitAddField);
+  $("afType").addEventListener("change", e =>
+    $("afOptWrap").classList.toggle("hidden", e.target.value !== "choice"));
+  $("afLabel").addEventListener("keydown", e => { if (e.key === "Enter") commitAddField(); });
   $("docUploadBtn").addEventListener("click", uploadDocs);
 
   /* --- field manager --- */
@@ -2422,28 +2840,49 @@ function bind(){
     const type  = $("fdType").value;
     if (!label) { toast("Give the field a name", "err"); return; }
     harvestFieldLabels();
-    if (FIELD_DRAFT.some(f => f.label.toLowerCase() === label.toLowerCase())) {
-      toast("A field with that name already exists", "err"); return;
+    if (FIELD_DRAFT.some(f => !f.archived && f.label.toLowerCase() === label.toLowerCase())) {
+      toast("A field with that name is already on the form", "err"); return;
     }
+    const revive = FIELD_DRAFT.find(f => f.archived && f.label.toLowerCase() === label.toLowerCase() && f.type === type);
+    if (revive) { revive.archived = false; $("fdLabel").value = ""; $("fdOptions").value = ""; renderFieldDraft();
+      toast('"' + revive.label + '" restored — it kept its old values'); return; }
     const options = type === "choice"
       ? $("fdOptions").value.split("\n").map(s => s.trim()).filter(Boolean) : [];
     if (type === "choice" && options.length < 2) { toast("Give the list at least two choices", "err"); return; }
-    FIELD_DRAFT.push({ id: uid("f"), label, type, options });
+    FIELD_DRAFT.push({ id: uid("f"), label, type, options, archived: false });
     $("fdLabel").value = ""; $("fdOptions").value = "";
     renderFieldDraft();
   });
   $("fdList").addEventListener("click", e => {
     const up = e.target.closest("[data-fd-up]"), dn = e.target.closest("[data-fd-down]"),
+          ret = e.target.closest("[data-fd-retire]"), res = e.target.closest("[data-fd-restore]"),
           del = e.target.closest("[data-fd-del]");
-    if (!up && !dn && !del) return;
+    if (!up && !dn && !ret && !res && !del) return;
     harvestFieldLabels();
-    if (up) { const i = +up.dataset.fdUp;   [FIELD_DRAFT[i-1], FIELD_DRAFT[i]] = [FIELD_DRAFT[i], FIELD_DRAFT[i-1]]; }
-    if (dn) { const i = +dn.dataset.fdDown; [FIELD_DRAFT[i+1], FIELD_DRAFT[i]] = [FIELD_DRAFT[i], FIELD_DRAFT[i+1]]; }
+    // Swap with the nearest neighbour that is also on the form, so an entry in
+    // the retired list sitting between them doesn't swallow the move.
+    const move = (i, dir) => {
+      for (let j = i + dir; j >= 0 && j < FIELD_DRAFT.length; j += dir) {
+        if (!FIELD_DRAFT[j].archived) { [FIELD_DRAFT[j], FIELD_DRAFT[i]] = [FIELD_DRAFT[i], FIELD_DRAFT[j]]; return; }
+      }
+    };
+    if (up)  move(+up.dataset.fdUp, -1);
+    if (dn)  move(+dn.dataset.fdDown, 1);
+    if (ret) {
+      const f = FIELD_DRAFT[+ret.dataset.fdRetire];
+      const n = Object.values(LEASES).filter(l => (l.custom || {})[f.id]).length;
+      if (!confirm('Retire "' + f.label + '"?\n\nIt comes off the form for future leases.' +
+        (n ? "\n\nThe " + n + " lease" + (n === 1 ? "" : "s") + " that already have a value keep the field." : ""))) return;
+      f.archived = true;
+    }
+    if (res) FIELD_DRAFT[+res.dataset.fdRestore].archived = false;
     if (del) {
       const i = +del.dataset.fdDel, f = FIELD_DRAFT[i];
       const n = Object.values(LEASES).filter(l => (l.custom || {})[f.id]).length;
-      if (!confirm('Remove the "' + f.label + '" field?' +
-        (n ? "\n\n" + n + " lease(s) have a value in it. The values stay in the database but stop showing anywhere." : ""))) return;
+      if (!confirm('Delete the "' + f.label + '" definition for good?' +
+        (n ? "\n\n" + n + " lease(s) still hold a value for it. Those values stay in the database but will no " +
+             "longer show anywhere, because nothing is left to label them." : "") +
+        "\n\nRetiring it instead keeps them visible.")) return;
       FIELD_DRAFT.splice(i, 1);
     }
     renderFieldDraft();
@@ -2510,17 +2949,43 @@ function bind(){
   $("propAddBtn").addEventListener("click", () => openPropEditor(""));
   $("propRefreshBtn").addEventListener("click", () => loadFindMi(true));
   $("propSearch").addEventListener("input", e => { PROP_SEARCH = e.target.value.trim(); renderProperties(); });
+  $("propSource").addEventListener("change", e => { PROP_SOURCE = e.target.value; renderProperties(); });
+  $("propLeased").addEventListener("change", e => { PROP_LEASED = e.target.value; renderProperties(); });
+  $("propViewToggle").addEventListener("click", e => {
+    const b = e.target.closest("[data-pv]");
+    if (!b || b.dataset.pv === PROP_VIEW) return;
+    PROP_VIEW = b.dataset.pv;
+    try { localStorage.setItem("leasemi_prop_view", PROP_VIEW); } catch (err) {}
+    renderProperties();
+  });
   $("propClose").addEventListener("click", closePropEditor);
   $("propCancel").addEventListener("click", closePropEditor);
+  $("fPropNew").addEventListener("click", () => openPropEditor("", { fromLease: true }));
   $("propSave").addEventListener("click", async () => {
     const name = $("pName").value.trim();
     if (!name) { toast("Give the property a name", "err"); return; }
+    const lat = $("pLat").value, lng = $("pLng").value;
+    if ((lat === "") !== (lng === "")) { toast("Enter both coordinates, or neither", "err"); return; }
+    const backToLease = PROP_FROM_LEASE;
+    const btn = $("propSave");
+    btn.disabled = true; btn.textContent = "Saving…";
     try {
-      await saveProperty({ id: PROP_DRAFT.id, name, address: $("pAddr").value.trim(),
-                           ref: $("pRef").value.trim(), notes: $("pNotes").value.trim() });
+      if (DRAFT) harvestCustom();
+      // Mint the id up front. Firestore fires a local snapshot the instant the
+      // write is queued, so setting the pending key only after the await is a
+      // race the snapshot usually wins — and the new property lands in the list
+      // with nothing selected.
+      const id = PROP_DRAFT.id || fbDb.collection(PROPS_COL).doc().id;
+      if (backToLease) PENDING_PROP_KEY = "custom:" + id;
+      await saveProperty({ id, name, address: $("pAddr").value.trim(),
+                       ref: $("pRef").value.trim(), notes: $("pNotes").value.trim(),
+                       latitude: lat, longitude: lng });
+      fillPropertySelects();
       closePropEditor();
-      toast("Property saved");
-    } catch (e) { toast(e.message || "Save failed", "err"); }
+      toast(backToLease ? '"' + name + '" added and selected' : "Property saved");
+    } catch (e) {
+      toast(e.message || "Save failed", "err");
+    } finally { btn.disabled = false; btn.textContent = "Save property"; }
   });
   $("propDelete").addEventListener("click", async () => {
     if (!PROP_DRAFT || !PROP_DRAFT.id) return;
@@ -2542,14 +3007,14 @@ function bind(){
   $("expDownload").addEventListener("click", () => doExport(currentScope(), $("expLease").value || ""));
 
   /* --- backdrops + escape --- */
-  ["editBack","viewBack","propBack","fieldBack"].forEach(id =>
+  ["editBack","viewBack","propBack","fieldBack","addFieldBack"].forEach(id =>
     $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).classList.remove("on"); }));
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if ($("notifPanel").classList.contains("on")) return openNotif(false);
     // Innermost first, so Escape in the field manager doesn't also drop the
     // lease editor underneath it.
-    for (const id of ["fieldBack","propBack","viewBack","editBack"]) {
+    for (const id of ["addFieldBack","fieldBack","propBack","viewBack","editBack"]) {
       if ($(id).classList.contains("on")) { $(id).classList.remove("on"); return; }
     }
   });
@@ -2620,13 +3085,33 @@ document.addEventListener("DOMContentLoaded", () => {
         "properties" and site/fields the first time you save something.
 
      2b. CUSTOM FIELDS
-        Properties -> "Lease fields" (or "Manage fields" inside any lease) adds
-        your own fields: parcel number, guarantor, CAM cap, whatever. They are
-        stored once at site/fields and appear on EVERY lease from then on,
-        including ones already saved. None of them is ever required — a blank
-        value simply doesn't show on the lease detail or in the calendar export.
-        Removing a field hides it everywhere but leaves the stored values alone,
-        so putting it back brings the data with it.
+        "+ Add field" sits in the frozen header of the lease editor, so it is
+        reachable however far down the form you are. A field you add is stored
+        once at site/fields and appears on EVERY lease from then on, including
+        ones already saved. Nothing is ever required.
+
+        Hover any field in "Additional details" and a small x appears in its
+        corner. That RETIRES the field: it comes off the form for new leases and
+        for any lease with no value in it, but every lease that already holds a
+        value keeps the field, the value, and a small "retired" tag. Restore one
+        from Properties -> "Lease fields", which also does renaming, reordering
+        and (if you really want the definition gone) permanent deletion.
+
+     2c. PROPERTY FILES
+        Files, icons and the manifest are referenced with RELATIVE paths, not
+        "/favicon.svg". On a GitHub Pages project site the app lives under
+        /<RepoName>/, so a leading slash points at the domain root and 404s.
+        Drop favicon.ico, favicon.svg, favicon-96x96.png, apple-touch-icon.png,
+        web-app-manifest-192x192.png, web-app-manifest-512x512.png and
+        site.webmanifest in the SAME folder as this index.html.
+
+     2d. THE PROPERTIES MAP
+        Map view pulls Leaflet from unpkg.com on demand — never on a normal page
+        load — and CARTO for the basemap, the same as FixMi. If either is
+        blocked the view says so and List and Tiles still work. Store pins come
+        from the coordinates FindMi already holds; for a property you added by
+        hand, put them in with Edit (right-click the spot in Google Maps and the
+        first line of the menu is the pair).
 
      3. SECURITY RULES  (Firestore -> Rules -> paste -> Publish)
         This is the build you asked for: anyone you create in Firebase Auth can
