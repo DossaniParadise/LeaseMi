@@ -345,17 +345,128 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
 .bar{height:7px;border-radius:4px;background:var(--panel-3);overflow:hidden;margin-top:9px}
 .bar>i{display:block;height:100%;border-radius:4px;background:var(--lc,var(--accent));transition:width .4s}
 
-/* custom fields in the editor — the remove control appears on hover, and is
-   always visible on touch devices where there is no hover to reveal it */
-.cf-field{position:relative}
-.cf-x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);
-  background:var(--panel);color:var(--ink-dim);font-size:12px;line-height:1;display:grid;place-items:center;
-  opacity:0;transform:scale(.8);transition:.14s;box-shadow:var(--shadow-sm,0 1px 3px rgba(40,55,80,.14));z-index:3}
-.cf-field:hover .cf-x,.cf-x:focus-visible{opacity:1;transform:scale(1)}
-.cf-x:hover{border-color:var(--red);color:var(--red);background:rgba(220,38,38,.08)}
-@media(hover:none){.cf-x{opacity:.65;transform:scale(1)}}
+/* Every field on the lease form — built-in or your own — carries its remove
+   control INSIDE the label row. The first version floated it in the margin at
+   top:-6px/right:-6px, where it was easy to miss entirely and sat outside the
+   label's own hit area; sitting on the label line it is always where you look. */
+.cf-field>.label{display:flex;align-items:center;gap:8px}
+.cf-x{margin-left:auto;flex:0 0 auto;height:22px;min-width:22px;padding:0 6px;border-radius:6px;
+  border:1px solid transparent;background:transparent;color:var(--ink-dim);font-size:12px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center;opacity:0;transition:.14s}
+/* Revealed as a proper button chip — outlined and filled — so it reads as
+   something you can press rather than a stray character in the margin. */
+.cf-field:hover>.label>.cf-x,.cf-x:focus-visible{opacity:1;border-color:var(--line);
+  background:var(--panel-2);color:var(--ink-mid)}
+.cf-x:hover{opacity:1;border-color:var(--red);color:var(--red);background:rgba(220,38,38,.10)}
+/* Touch has no hover to reveal anything, so it stays visible there. */
+@media(hover:none){.cf-x{opacity:.75;border-color:var(--line);background:var(--panel-2)}}
 .cf-retired{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);
-  background:rgba(234,115,23,.12);border-radius:4px;padding:2px 5px;margin-left:7px}
+  background:rgba(234,115,23,.12);border-radius:4px;padding:2px 5px}
+.cf-locked{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);
+  background:var(--panel-3);border-radius:4px;padding:2px 5px;margin-left:auto}
+
+/* ============ LEASE ABSTRACTION: PDF beside the form ============ */
+.modal.wide{max-width:1420px}
+#editBody{padding:0;display:grid;grid-template-columns:1fr;overflow:hidden}
+#editBody.split{grid-template-columns:minmax(0,1.06fr) minmax(0,1fr)}
+.form-pane{overflow-y:auto;overscroll-behavior:contain;padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.form-pane>*{flex:0 0 auto}
+.pdf-pane{display:none;min-width:0;border-right:1px solid var(--line);background:var(--panel-3);
+  position:relative;flex-direction:column;overflow:hidden}
+#editBody.split .pdf-pane{display:flex}
+.pdf-toolbar{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--panel);
+  border-bottom:1px solid var(--line);flex-wrap:wrap}
+.pdf-doc{flex:1;min-width:90px;padding:7px 9px;font-size:12.5px}
+.pdf-mini{width:30px;height:30px;font-size:13px;border-radius:7px}
+.pdf-count{font-size:11px;color:var(--ink-mid);min-width:52px;text-align:center;white-space:nowrap}
+.pdf-fill{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ink-mid);cursor:pointer;white-space:nowrap}
+.pdf-fill input{accent-color:var(--accent)}
+.pdf-scroll{flex:1 1 auto;overflow:auto;overscroll-behavior:contain;padding:14px;text-align:center}
+.pdf-page{position:relative;display:inline-block;margin:0 auto 14px;box-shadow:var(--shadow);background:#fff;
+  border-radius:3px;overflow:hidden}
+.pdf-page canvas{display:block}
+.pdf-num{font-family:var(--mono);font-size:10px;color:var(--ink-dim);letter-spacing:.1em;margin-bottom:6px}
+.pdf-msg{padding:40px 22px;color:var(--ink-mid);font-size:13.5px;line-height:1.6}
+.pdf-frame{width:100%;height:100%;border:0;background:#fff}
+
+/* PDF.js text layer: invisible text sitting exactly over the canvas, which is
+   what makes the page selectable at all. */
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;opacity:1;text-align:left;
+  transform-origin:0 0;z-index:2}
+.textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.textLayer ::selection{background:rgba(47,118,172,.38)}
+.textLayer ::-moz-selection{background:rgba(47,118,172,.38)}
+.textLayer .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:0;cursor:default;user-select:none}
+
+/* armed state */
+.pdf-pane.armed{box-shadow:inset 0 0 0 3px var(--accent)}
+.pdf-pane.armed .textLayer span{cursor:crosshair}
+.cap-banner{display:none;flex:0 0 auto;padding:9px 12px;background:var(--accent);color:#fff;font-size:13px;
+  align-items:center;gap:9px;line-height:1.35}
+.pdf-pane.armed .cap-banner{display:flex}
+.cap-banner b{font-weight:700}
+.cap-banner .cb-esc{margin-left:auto;font-family:var(--mono);font-size:10px;letter-spacing:.08em;opacity:.85;
+  white-space:nowrap}
+
+/* the ⌖ grab button, beside the ✕ on each field */
+.cf-grab{flex:0 0 auto;height:22px;padding:0 7px;border-radius:6px;border:1px solid transparent;background:transparent;
+  color:var(--ink-dim);font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;
+  line-height:1;display:none;align-items:center;transition:.14s}
+/* Present on every field once the PDF is open — quiet until you hover it, so
+   the form doesn't read as a wall of PDF tags. */
+#editBody.split .cf-grab{display:inline-flex;opacity:.4}
+.cf-field:hover>.label>.cf-grab,.cf-grab:focus-visible{opacity:1;border-color:var(--line);
+  background:var(--panel-2);color:var(--accent)}
+.cf-grab:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.cf-grab.on{display:inline-flex;opacity:1;border-color:var(--accent);background:var(--accent);color:#fff}
+.cf-field.armed>.label{color:var(--accent)}
+.cf-field.armed .input{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,118,172,.16)}
+@keyframes cf-flash{0%{background:rgba(5,150,105,.28)}100%{background:var(--panel-2)}}
+.cf-field.filled .input{animation:cf-flash .9s ease-out}
+
+/* first-step panel */
+.pdf-first{display:none;padding:28px 20px;overflow-y:auto}
+#editBody.first .pdf-first{display:block}
+#editBody.first .form-pane,#editBody.first .pdf-pane{display:none}
+.pf-card{max-width:520px;margin:12px auto;text-align:center;background:var(--panel-2);border:1px dashed var(--line);
+  border-radius:14px;padding:34px 28px}
+.pf-ic{font-size:44px;line-height:1}
+.pf-title{font-family:var(--disp);font-weight:900;font-size:22px;margin-top:12px}
+.pf-sub{font-size:13.5px;color:var(--ink-mid);margin-top:9px;line-height:1.6}
+.pf-acts{display:flex;gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.pf-note{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-dim);margin-top:16px}
+
+/* The toggle only exists on narrow screens; JS clears .hidden whenever the
+   split is on, and this media query decides whether it is shown at all. */
+.pane-toggle{display:none;gap:3px;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:3px}
+@media(max-width:900px){
+  #editBody.split{grid-template-columns:1fr}
+  #editBody.split .pdf-pane{display:none}
+  #editBody.split.show-pdf .pdf-pane{display:flex}
+  #editBody.split.show-pdf .form-pane{display:none}
+  .pane-toggle:not(.hidden){display:inline-flex}
+  .modal.wide{max-width:100%}
+}
+
+/* searchable property picker */
+.combo{position:relative}
+.combo-input{padding-right:34px}
+.combo-clear{position:absolute;top:50%;right:8px;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;
+  border:0;background:var(--panel-3);color:var(--ink-mid);font-size:11px;line-height:1;display:grid;place-items:center}
+.combo-clear:hover{background:rgba(220,38,38,.12);color:var(--red)}
+.combo-list{position:absolute;top:calc(100% + 5px);left:0;right:0;z-index:20;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-lg);max-height:290px;overflow-y:auto;
+  overscroll-behavior:contain;padding:5px}
+.combo-group{font-family:var(--mono);font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-dim);
+  padding:9px 10px 5px;position:sticky;top:-5px;background:var(--panel)}
+.combo-opt{padding:8px 10px;border-radius:7px;cursor:pointer;display:block}
+.combo-opt:hover,.combo-opt.hi{background:var(--accent-soft)}
+.combo-opt.sel{box-shadow:inset 0 0 0 1px var(--accent)}
+.co-name{font-size:13.5px;font-weight:600;line-height:1.3}
+.co-sub{font-size:11.5px;color:var(--ink-mid);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.combo-none{padding:16px 12px;font-size:13px;color:var(--ink-dim);text-align:center}
+.combo-more{padding:8px 10px;font-size:11.5px;color:var(--ink-dim);font-family:var(--mono);text-align:center}
 
 /* view switcher (map / list / tiles) */
 .vtoggle{display:inline-flex;gap:3px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:3px}
@@ -674,30 +785,79 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
          form you scroll, because .modal-body is the only part that scrolls. -->
     <div class="modal-head">
       <div class="modal-title" id="editTitle">Add lease</div>
+      <div class="pane-toggle hidden" id="paneToggle">
+        <button class="vtab" data-pane="pdf">📄 PDF</button>
+        <button class="vtab on" data-pane="form">✍ Form</button>
+      </div>
+      <button class="btn btn-ghost btn-sm hidden" id="pdfShowBtn" title="Show the lease PDF beside the form">📄 Show PDF</button>
       <button class="btn btn-ghost btn-sm" id="cfAddBtn" title="Add a field to the lease form">+ Add field</button>
       <button class="icon-btn" id="editClose">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="modal-body" id="editBody">
+
+      <!-- Step one for a new lease: get the PDF in first, so everything after
+           it can be read straight off the document instead of from memory. -->
+      <div class="pdf-first" id="pdfFirst">
+        <div class="pf-card">
+          <div class="pf-ic">📄</div>
+          <div class="pf-title">Start with the lease PDF</div>
+          <div class="pf-sub">Upload it first and it sits open beside the form. Click a field, drag across the
+            wording in the PDF, and it fills that field in — no retyping, no flipping between windows.</div>
+          <div class="pf-acts">
+            <button class="btn btn-primary" id="pfUpload">⬆ Upload the lease PDF</button>
+            <button class="btn btn-ghost" id="pfSkip">Skip — I'll type it in</button>
+          </div>
+          <div class="pf-note">You can add the PDF later from Lease documents.</div>
+        </div>
+      </div>
+
+      <!-- Left pane: the document -->
+      <div class="pdf-pane" id="pdfPane">
+        <div class="pdf-toolbar">
+          <select class="input pdf-doc" id="pdfDocSel" title="Which document to show"></select>
+          <button class="icon-btn pdf-mini" id="pdfPrev" title="Previous page">↑</button>
+          <span class="pdf-count mono" id="pdfCount">—</span>
+          <button class="icon-btn pdf-mini" id="pdfNext" title="Next page">↓</button>
+          <button class="icon-btn pdf-mini" id="pdfOut" title="Zoom out">−</button>
+          <button class="icon-btn pdf-mini" id="pdfIn" title="Zoom in">+</button>
+          <label class="pdf-fill" title="Clicking a field arms it, then whatever you select in the PDF fills it">
+            <input type="checkbox" id="pdfFillOn" checked> click-to-fill
+          </label>
+          <button class="icon-btn pdf-mini" id="pdfHide" title="Hide the PDF">✕</button>
+        </div>
+        <div class="cap-banner" id="capBanner"></div>
+        <div class="pdf-scroll" id="pdfScroll"></div>
+      </div>
+
+      <!-- Right pane: the form -->
+      <div class="form-pane" id="formPane">
 
       <div class="sec">
         <div class="sec-head"><div class="sec-title">Property</div></div>
         <div class="sec-body">
-          <div class="field">
+          <div class="field cf-field" data-core="__property">
             <label class="label" for="fProperty">Location</label>
             <div style="display:flex;gap:8px;align-items:stretch">
-              <select class="input" id="fProperty" style="flex:1;min-width:0"></select>
+              <div class="combo" id="propCombo" style="flex:1;min-width:0">
+                <input class="input combo-input" id="fPropSearch" type="text" autocomplete="off"
+                       role="combobox" aria-expanded="false" aria-controls="fPropList" aria-autocomplete="list"
+                       placeholder="Type a store number, name or address…">
+                <button class="combo-clear hidden" id="fPropClear" type="button" aria-label="Clear the selected property">✕</button>
+                <input type="hidden" id="fProperty">
+                <div class="combo-list hidden" id="fPropList" role="listbox"></div>
+              </div>
               <button class="btn btn-ghost btn-sm" id="fPropNew" style="flex:0 0 auto;white-space:nowrap">+ New</button>
             </div>
-            <div class="hint">Store locations come straight from FindMi. For anything else — an office, a parcel of
-              land, a storage unit, a billboard easement — hit <b>+ New</b> and it's added and selected without
-              leaving this form.</div>
+            <div class="hint">Start typing to search every FindMi location by store number, name, address or entity.
+              For anything that isn't a store — an office, a parcel of land, a storage unit, a billboard easement —
+              hit <b>+ New</b> and it's added and selected without leaving this form.</div>
           </div>
           <div class="row row-2" style="margin-top:14px">
-            <div class="field">
+            <div class="field cf-field" data-core="__label">
               <label class="label" for="fLabel">Lease label (optional)</label>
               <input class="input" id="fLabel" type="text" placeholder="e.g. Ground lease, Pylon sign">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__type">
               <label class="label" for="fType">Lease type</label>
               <select class="input" id="fType">
                 <option value="ground">Ground lease</option>
@@ -718,25 +878,25 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         <div class="sec-head"><div class="sec-title">Term</div></div>
         <div class="sec-body">
           <div class="row row-3">
-            <div class="field">
+            <div class="field cf-field" data-core="__start">
               <label class="label" for="fStart">Commencement</label>
               <input class="input" id="fStart" type="date">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__end">
               <label class="label" for="fEnd">Expiration</label>
               <input class="input" id="fEnd" type="date">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__notice">
               <label class="label" for="fNotice">Notice required (days)</label>
               <input class="input" id="fNotice" type="number" min="0" step="1" placeholder="e.g. 180">
             </div>
           </div>
           <div class="row row-2" style="margin-top:14px">
-            <div class="field">
+            <div class="field cf-field" data-core="__rent">
               <label class="label" for="fRent">Base rent</label>
               <input class="input" id="fRent" type="number" min="0" step="0.01" placeholder="0.00">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__freq">
               <label class="label" for="fFreq">Rent frequency</label>
               <select class="input" id="fFreq">
                 <option value="monthly">Monthly</option>
@@ -746,7 +906,7 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
               </select>
             </div>
           </div>
-          <div class="field" style="margin-top:14px">
+          <div class="field cf-field" data-core="__renewal" style="margin-top:14px">
             <label class="label" for="fRenewal">Renewal options</label>
             <input class="input" id="fRenewal" type="text" placeholder="e.g. Two 5-year options remaining">
           </div>
@@ -757,21 +917,21 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
         <div class="sec-head"><div class="sec-title">Landlord</div></div>
         <div class="sec-body">
           <div class="row row-2">
-            <div class="field">
+            <div class="field cf-field" data-core="__landlord">
               <label class="label" for="fLandlord">Landlord / lessor</label>
               <input class="input" id="fLandlord" type="text">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__contact">
               <label class="label" for="fContact">Contact name</label>
               <input class="input" id="fContact" type="text">
             </div>
           </div>
           <div class="row row-2" style="margin-top:14px">
-            <div class="field">
+            <div class="field cf-field" data-core="__email">
               <label class="label" for="fEmail">Email</label>
               <input class="input" id="fEmail" type="email">
             </div>
-            <div class="field">
+            <div class="field cf-field" data-core="__phone">
               <label class="label" for="fPhone">Phone</label>
               <input class="input" id="fPhone" type="tel">
             </div>
@@ -819,18 +979,19 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
       <div class="sec">
         <div class="sec-head">
           <div class="sec-title">Additional details</div>
-          <span class="grp-count">hover a field for ✕ to retire it</span>
+          <span class="grp-count">your own fields</span>
         </div>
         <div class="sec-body">
           <div id="cfList"></div>
         </div>
       </div>
 
-      <div class="field">
+      <div class="field cf-field" data-core="__notes">
         <label class="label" for="fNotes">Notes</label>
         <textarea class="input" id="fNotes" placeholder="Escalations, CAM, percentage rent, anything worth remembering at renewal…"></textarea>
       </div>
 
+      </div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-danger btn-sm spread hidden" id="editDelete">Delete lease</button>
@@ -912,13 +1073,12 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
       <button class="icon-btn" id="fieldClose">✕</button>
     </div>
     <div class="modal-body">
-      <div class="hint">Add whatever else you track on a lease — parcel number, insurance certificate,
-        CAM cap, guarantor, anything. A field you add here appears on <b>every</b> lease from now on, including
-        ones already saved. None of them are ever required, and leaving one blank simply hides it on the
-        lease detail.</div>
+      <div class="hint">Everything the lease form shows, in one place — the fields that ship with it and any you
+        add yourself. A field you add appears on <b>every</b> lease from now on, including ones already saved.
+        Nothing is ever required, and leaving one blank simply hides it on the lease detail.</div>
 
       <div class="sec">
-        <div class="sec-head"><div class="sec-title">Your fields</div><span class="grp-count" id="fdCount"></span></div>
+        <div class="sec-head"><div class="sec-title">All fields on the lease form</div><span class="grp-count" id="fdCount"></span></div>
         <div class="sec-body"><div id="fdList"></div></div>
       </div>
 
@@ -1141,6 +1301,37 @@ function normalizeFields(list){
     archived: !!(f && f.archived)
   })).filter(f => f.id);
 }
+/* The fields that ship with the form are fields too — they appear in the field
+   manager alongside your own and carry the same ✕. `get` reads the value off a
+   lease so a hidden field can still be shown where one already exists; `locked`
+   marks the two the register genuinely cannot work without. */
+const CORE_FIELDS = [
+  { id:"__property", label:"Location",         el:"fProperty", locked:true,  get:l => l.propertyKey },
+  { id:"__label",    label:"Lease label",      el:"fLabel",                  get:l => l.label },
+  { id:"__type",     label:"Lease type",       el:"fType",                   get:l => "" },
+  { id:"__start",    label:"Commencement",     el:"fStart",                  get:l => l.commencementDate },
+  { id:"__end",      label:"Expiration",       el:"fEnd",      locked:true,  get:l => l.expirationDate },
+  { id:"__notice",   label:"Notice required",  el:"fNotice",                 get:l => l.noticeDays },
+  { id:"__rent",     label:"Base rent",        el:"fRent",                   get:l => l.baseRent },
+  { id:"__freq",     label:"Rent frequency",   el:"fFreq",                   get:l => "" },
+  { id:"__renewal",  label:"Renewal options",  el:"fRenewal",                get:l => l.renewalOptions },
+  { id:"__landlord", label:"Landlord / lessor",el:"fLandlord",               get:l => l.landlord },
+  { id:"__contact",  label:"Contact name",     el:"fContact",                get:l => l.contactName },
+  { id:"__email",    label:"Contact email",    el:"fEmail",                  get:l => l.contactEmail },
+  { id:"__phone",    label:"Contact phone",    el:"fPhone",                  get:l => l.contactPhone },
+  { id:"__notes",    label:"Notes",            el:"fNotes",                  get:l => l.notes }
+];
+const CORE_BY_ID = Object.fromEntries(CORE_FIELDS.map(f => [f.id, f]));
+let HIDDEN_CORE = [];   // ids of built-in fields taken off the form
+function coreHidden(id){ return HIDDEN_CORE.includes(id); }
+/* Same rule as a retired custom field: off the form, but still shown on a lease
+   that already has something in it. */
+function coreVisibleOn(f, lease){
+  if (!coreHidden(f.id) || f.locked) return true;
+  const v = f.get ? f.get(lease || {}) : "";
+  return v !== undefined && v !== null && v !== "";
+}
+
 /* Retiring a field takes it off the form for everything going forward, but the
    definition is kept so leases that already carry a value still have something
    to label it with. Hence: active fields show on every lease; a retired field
@@ -1379,8 +1570,10 @@ function watchData(){
   unsubFields = fbDb.collection(SITE_COL).doc(FIELDS_DOC).onSnapshot(snap => {
     const d = (snap.exists && snap.data()) || {};
     FIELDS = normalizeFields(d.fields);
+    HIDDEN_CORE = (Array.isArray(d.hiddenCore) ? d.hiddenCore : [])
+      .filter(id => CORE_BY_ID[id] && !CORE_BY_ID[id].locked);
     renderAll();
-    if (DRAFT) renderDraftCustom();
+    if (DRAFT) { renderDraftCustom(); applyCoreVisibility(); }
   }, err => console.error("Field list read failed:", err));
 
   unsubLeases = fbDb.collection(LEASES_COL).onSnapshot(snap => {
@@ -1478,10 +1671,11 @@ async function setAck(leaseId, remId, on){
     : firebase.firestore.FieldValue.delete();
   await fbDb.collection(LEASES_COL).doc(leaseId).update(patch);
 }
-async function saveFields(list){
+async function saveFields(list, hiddenCore){
   if (!fbReady || !fbAuth.currentUser) throw new Error("You're signed out. Sign in again.");
   await fbDb.collection(SITE_COL).doc(FIELDS_DOC).set({
     fields: list,
+    hiddenCore: (hiddenCore || HIDDEN_CORE).filter(id => CORE_BY_ID[id] && !CORE_BY_ID[id].locked),
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     updatedBy: fbAuth.currentUser.email || ""
   }, { merge: true });
@@ -1959,24 +2153,96 @@ async function drawPropMap(points){
   setTimeout(() => { try { PROPMAP.invalidateSize(); } catch (e) {} }, 130);
 }
 
-/* Property <select>s: the lease editor and the export scope picker. */
+/* --------- property pickers ---------
+   The location field is a searchable combobox, not a <select>. With several
+   hundred FindMi stores a native dropdown means scrolling a wall of options;
+   here you type a store number, a street or an entity and the list narrows.
+   #fProperty survives as a hidden input holding the key, so everything that
+   reads a property key keeps working unchanged. */
+let COMBO_OPEN = false, COMBO_HI = -1, COMBO_ROWS = [];
+const COMBO_MAX = 60;
+
+function comboMatches(q){
+  const list = allProperties();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter(p => {
+    const hay = (p.name + " " + p.address + " " + p.entity + " " + p.storeNumber + " " + p.manager).toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
+}
+function renderComboList(){
+  const q  = $("fPropSearch").value.trim();
+  const cur = $("fProperty").value;
+  const all = comboMatches(q);
+  COMBO_ROWS = all.slice(0, COMBO_MAX);
+  const box = $("fPropList");
+
+  if (!all.length) {
+    box.innerHTML = '<div class="combo-none">Nothing matches “' + esc(q) + '”.<br>' +
+      'Use <b>+ New</b> if this property isn\'t in FindMi.</div>';
+    COMBO_HI = -1;
+    return;
+  }
+  let html = "", group = null;
+  COMBO_ROWS.forEach((p, i) => {
+    const g = p.source === "custom" ? "Added here" : "FindMi locations";
+    if (g !== group) { group = g; html += '<div class="combo-group">' + esc(g) + '</div>'; }
+    html += '<div class="combo-opt' + (i === COMBO_HI ? " hi" : "") + (p.key === cur ? " sel" : "") +
+      '" role="option" data-combo="' + esc(p.key) + '" data-i="' + i + '">' +
+      '<div class="co-name">' + esc(p.name) + '</div>' +
+      (p.address || p.entity
+        ? '<div class="co-sub">' + esc([p.address, p.entity].filter(Boolean).join(" · ")) + '</div>' : '') +
+      '</div>';
+  });
+  if (all.length > COMBO_ROWS.length)
+    html += '<div class="combo-more">' + (all.length - COMBO_ROWS.length) + ' more — keep typing to narrow it</div>';
+  box.innerHTML = html;
+}
+function openCombo(show){
+  COMBO_OPEN = !!show;
+  $("fPropList").classList.toggle("hidden", !COMBO_OPEN);
+  $("fPropSearch").setAttribute("aria-expanded", COMBO_OPEN ? "true" : "false");
+  if (COMBO_OPEN) renderComboList();
+}
+/* Single entry point for "this lease points at that property". */
+function setPropertyChoice(key, opts){
+  $("fProperty").value = key || "";
+  const p = key ? propByKey(key) : null;
+  const box = $("fPropSearch");
+  box.value = p ? p.name : "";
+  box.placeholder = key && !p ? "Property no longer in the list — pick another"
+                              : "Type a store number, name or address…";
+  $("fPropClear").classList.toggle("hidden", !key);
+  if (DRAFT) DRAFT.propertyKey = key || "";
+  if (!(opts && opts.keepOpen)) openCombo(false);
+}
+function comboMove(d){
+  if (!COMBO_OPEN) { openCombo(true); return; }
+  if (!COMBO_ROWS.length) return;
+  COMBO_HI = (COMBO_HI + d + COMBO_ROWS.length) % COMBO_ROWS.length;
+  renderComboList();
+  const el = $("fPropList").querySelector('.combo-opt[data-i="' + COMBO_HI + '"]');
+  if (el) el.scrollIntoView({ block: "nearest" });
+}
+
 function fillPropertySelects(){
-  const sel = $("fProperty");
-  if (sel) {
-    const cur = sel.value;
-    const custom = customList(), stores = findmiList();
-    let html = '<option value="">— choose a property —</option>';
-    if (custom.length) html += '<optgroup label="Added here">' +
-      custom.map(p => '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.address ? " — " + esc(p.address) : "") + '</option>').join("") + '</optgroup>';
-    html += '<optgroup label="FindMi locations">' +
-      stores.map(p => '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.address ? " — " + esc(p.address) : "") + '</option>').join("") + '</optgroup>';
-    if (sel.innerHTML !== html) { sel.innerHTML = html; if (cur) sel.value = cur; }
-    // A property just created from the lease form: select it now that it's in
-    // the list, and mirror it onto the draft so a save picks it up.
-    if (PENDING_PROP_KEY && [...sel.options].some(o => o.value === PENDING_PROP_KEY)) {
-      sel.value = PENDING_PROP_KEY;
-      if (DRAFT) DRAFT.propertyKey = PENDING_PROP_KEY;
+  // The combobox reads allProperties() live, so it only needs a refresh when
+  // it's open or when a pending pick is waiting for its property to show up.
+  if ($("fPropSearch")) {
+    if (PENDING_PROP_KEY && propByKey(PENDING_PROP_KEY)) {
+      setPropertyChoice(PENDING_PROP_KEY);
       PENDING_PROP_KEY = null;
+    } else if (COMBO_OPEN) {
+      renderComboList();
+    } else {
+      // A property renamed elsewhere should re-read, but never while the user
+      // is mid-search in the box.
+      const cur = $("fProperty").value;
+      if (cur && document.activeElement !== $("fPropSearch")) {
+        const p = propByKey(cur);
+        if (p && $("fPropSearch").value !== p.name) $("fPropSearch").value = p.name;
+      }
     }
   }
   const ex = $("expLease");
@@ -2009,8 +2275,8 @@ function openEditor(lease){
   $("editTitle").textContent = DRAFT.id ? "Edit lease" : "Add lease";
   $("editDelete").classList.toggle("hidden", !DRAFT.id);
 
+  setPropertyChoice(DRAFT.propertyKey || "");
   fillPropertySelects();
-  $("fProperty").value = DRAFT.propertyKey || "";
   $("fLabel").value    = DRAFT.label;
   $("fType").value     = DRAFT.leaseType;
   $("fStart").value    = DRAFT.commencementDate;
@@ -2032,9 +2298,33 @@ function openEditor(lease){
   // would copy the last lease's values onto this one.
   $("cfList").innerHTML = "";
   renderDraftCustom();
+  applyCoreVisibility();
+
+  // A new lease starts at the document, not the form: the PDF is where every
+  // answer already lives, so getting it in first makes the rest a read-off
+  // rather than a memory test.
+  const body = $("editBody");
+  const pdfs = pdfDocsOnDraft();
+  body.classList.remove("first", "split", "show-pdf");
+  $("editBack").querySelector(".modal").classList.remove("wide");
+  $("pdfShowBtn").classList.add("hidden");
+  $("paneToggle").classList.add("hidden");
+  armCapture(null);
+  PDF_TOKEN++; PDF_DOC = null; PDF_URL = "";
+  pdfScroll().innerHTML = "";
+
+  if (!DRAFT.id && !pdfs.length) body.classList.add("first");
+  else if (pdfs.length) openPdfPane(0);
+
   $("editBack").classList.add("on");
 }
-function closeEditor(){ $("editBack").classList.remove("on"); DRAFT = null; }
+function closeEditor(){
+  $("editBack").classList.remove("on");
+  DRAFT = null;
+  armCapture(null);
+  PDF_TOKEN++; PDF_DOC = null; PDF_URL = "";   // abandon any in-flight page render
+  pdfScroll().innerHTML = "";
+}
 
 function readEditor(){
   if (!DRAFT) return null;
@@ -2128,9 +2418,6 @@ function renderDraftCustom(){
 
   const one = f => {
     const v = vals[f.id] == null ? "" : String(vals[f.id]);
-    const lbl = '<label class="label" for="cf_' + esc(f.id) + '">' + esc(f.label) +
-      (f.archived ? '<span class="cf-retired" title="Retired — kept because this lease has a value">retired</span>' : '') +
-      '</label>';
     let input;
     if (f.type === "textarea") {
       input = '<textarea class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '">' + esc(v) + '</textarea>';
@@ -2146,16 +2433,97 @@ function renderDraftCustom(){
       input = '<input class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '" type="' + t + '"' + step +
         ' value="' + esc(v) + '">';
     }
-    // The ✕ retires the field everywhere going forward; a field that is already
-    // retired has nothing left to remove, so it doesn't get one.
-    const x = f.archived ? ""
-      : '<button class="cf-x" data-cf-del="' + esc(f.id) + '" title="Remove this field from future leases" ' +
-        'aria-label="Remove the ' + esc(f.label) + ' field">✕</button>';
+    // The ✕ lives on the label line, same as the built-in fields. One that is
+    // already retired has nothing left to remove, so it shows the tag instead.
+    const lbl = '<label class="label" for="cf_' + esc(f.id) + '">' + esc(f.label) +
+      '<button type="button" class="cf-grab" data-grab="cf_' + esc(f.id) + '" ' +
+        'title="Pull this value out of the PDF" aria-label="Fill this field from the PDF">pdf</button>' +
+      (f.archived
+        ? '<span class="cf-retired" title="Off the form, kept because this lease has a value">retired</span>'
+        : '<button type="button" class="cf-x" data-cf-del="' + esc(f.id) + '" ' +
+          'title="Remove this field from the lease form" ' +
+          'aria-label="Remove the ' + esc(f.label) + ' field">✕</button>') +
+      '</label>';
     return '<div class="field cf-field"' + (f.type === "textarea" ? ' style="grid-column:1/-1"' : "") + '>' +
-      x + lbl + input + '</div>';
+      lbl + input + '</div>';
   };
 
   $("cfList").innerHTML = '<div class="row row-2">' + shown.map(one).join("") + '</div>';
+}
+
+/* ---- built-in fields: inject the ✕ once, then show/hide per lease ---- */
+function initCoreFieldControls(){
+  CORE_FIELDS.forEach(f => {
+    const wrap = document.querySelector('[data-core="' + f.id + '"]');
+    if (!wrap) return;
+    const label = wrap.querySelector(".label");
+    if (!label || label.querySelector(".cf-x, .cf-locked")) return;
+    if (f.locked) {
+      const tag = document.createElement("span");
+      tag.className = "cf-locked";
+      tag.textContent = "required";
+      tag.title = "Reminders and the calendar export are built on this — it can't be removed.";
+      label.appendChild(tag);
+    } else {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cf-x";
+      b.dataset.coreDel = f.id;
+      b.title = "Remove this field from the lease form";
+      b.setAttribute("aria-label", "Remove the " + f.label + " field");
+      b.textContent = "✕";
+      label.appendChild(b);
+    }
+    addGrabButton(label, f.el);
+  });
+}
+/* The ⌖ arms a field for click-to-fill. Focusing the input does the same, but
+   a select or a date input swallows the click, so the button is the reliable
+   way in for those. */
+function addGrabButton(label, inputId){
+  if (!label || label.querySelector(".cf-grab")) return;
+  const g = document.createElement("button");
+  g.type = "button";
+  g.className = "cf-grab";
+  g.dataset.grab = inputId;
+  g.title = "Fill this field by selecting the text in the PDF";
+  g.setAttribute("aria-label", "Fill this field from the PDF");
+  g.textContent = "pdf";
+  const x = label.querySelector(".cf-x, .cf-locked, .cf-retired");
+  if (x) label.insertBefore(g, x); else label.appendChild(g);
+  if (!x) g.style.marginLeft = "auto";
+}
+function applyCoreVisibility(){
+  CORE_FIELDS.forEach(f => {
+    const wrap = document.querySelector('[data-core="' + f.id + '"]');
+    if (!wrap) return;
+    const show = coreVisibleOn(f, DRAFT || {});
+    wrap.classList.toggle("hidden", !show);
+    const label = wrap.querySelector(".label");
+    if (!label) return;
+    let tag = label.querySelector(".cf-retired");
+    const stale = show && coreHidden(f.id) && !f.locked;   // kept only for this lease
+    if (stale && !tag) {
+      tag = document.createElement("span");
+      tag.className = "cf-retired";
+      tag.textContent = "retired";
+      tag.title = "Off the form, kept here because this lease has a value";
+      label.insertBefore(tag, label.querySelector(".cf-x"));
+    } else if (!stale && tag) tag.remove();
+  });
+}
+async function retireCoreField(id){
+  const f = CORE_BY_ID[id];
+  if (!f || f.locked) return;
+  const n = Object.values(LEASES).filter(l => { const v = f.get(l); return v !== "" && v != null; }).length;
+  if (!confirm('Remove "' + f.label + '" from the lease form?\n\n' +
+    'It stops appearing on new leases and on any lease with nothing in it.' +
+    (n ? '\n\nThe ' + n + ' lease' + (n === 1 ? '' : 's') + ' that already have a value keep the field.' : '') +
+    '\n\nBring it back from Properties → Lease fields.')) return;
+  try {
+    await saveFields(FIELDS, HIDDEN_CORE.concat([id]));
+    toast('"' + f.label + '" removed from future leases');
+  } catch (e) { toast(e.message || "Couldn't remove that field", "err"); }
 }
 
 /* Retire a field from the form. The definition and every stored value survive —
@@ -2218,10 +2586,11 @@ async function commitAddField(){
 }
 
 /* ---- the field manager ---- */
-let FIELD_DRAFT = null;
+let FIELD_DRAFT = null, CORE_DRAFT = null;
 function openFieldManager(){
   harvestCustom();
   FIELD_DRAFT = JSON.parse(JSON.stringify(FIELDS));
+  CORE_DRAFT  = HIDDEN_CORE.slice();
   $("fdType").innerHTML = Object.keys(FIELD_TYPES)
     .map(k => '<option value="' + k + '">' + esc(FIELD_TYPES[k]) + '</option>').join("");
   $("fdLabel").value = "";
@@ -2230,30 +2599,64 @@ function openFieldManager(){
   renderFieldDraft();
   $("fieldBack").classList.add("on");
 }
-function closeFieldManager(){ $("fieldBack").classList.remove("on"); FIELD_DRAFT = null; }
+function closeFieldManager(){ $("fieldBack").classList.remove("on"); FIELD_DRAFT = null; CORE_DRAFT = null; }
+
 function renderFieldDraft(){
   const used = {};
   Object.values(LEASES).forEach(l => {
     Object.entries(l.custom || {}).forEach(([k, v]) => { if (v !== "" && v != null) used[k] = (used[k] || 0) + 1; });
   });
+  const coreUsed = {};
+  CORE_FIELDS.forEach(f => {
+    coreUsed[f.id] = Object.values(LEASES).filter(l => { const v = f.get(l); return v !== "" && v != null; }).length;
+  });
+
   const live = FIELD_DRAFT.filter(f => !f.archived);
   const gone = FIELD_DRAFT.filter(f => f.archived);
   const idx  = f => FIELD_DRAFT.indexOf(f);
+  const coreOn = CORE_FIELDS.filter(f => !CORE_DRAFT.includes(f.id)).length;
 
-  $("fdCount").textContent = live.length + " on the form" + (gone.length ? " · " + gone.length + " retired" : "");
-  $("fdList").innerHTML = (live.length ? live.map((f, i) =>
-    '<div class="rem-row">' +
-      '<input class="input" style="flex:1;min-width:150px" data-fd-label="' + idx(f) + '" value="' + esc(f.label) + '">' +
-      '<span class="rem-when">' + esc(FIELD_TYPES[f.type]) + '</span>' +
-      (used[f.id] ? '<span class="tag">' + used[f.id] + ' filled</span>' : '') +
-      '<button class="btn btn-ghost btn-xs" data-fd-up="' + idx(f) + '"' + (i === 0 ? " disabled" : "") + '>↑</button>' +
-      '<button class="btn btn-ghost btn-xs" data-fd-down="' + idx(f) + '"' + (i === live.length - 1 ? " disabled" : "") + '>↓</button>' +
-      '<button class="btn btn-ghost btn-xs" data-fd-retire="' + idx(f) + '">Retire</button>' +
-    '</div>').join("")
-    : '<div class="hint">Nothing on the form yet. Add your first field below.</div>') +
+  // The built-in fields are fields too — leaving them out is what made this
+  // panel claim "0 on the form" while the form was full of them.
+  $("fdCount").textContent = (coreOn + live.length) + " on the form" +
+    ((gone.length + CORE_DRAFT.length) ? " · " + (gone.length + CORE_DRAFT.length) + " retired" : "");
+
+  const coreRow = f => {
+    const off = CORE_DRAFT.includes(f.id);
+    return '<div class="rem-row"' + (off ? ' style="opacity:.6"' : '') + '>' +
+      '<span class="rem-date"><b>' + esc(f.label) + '</b>' +
+        (off ? ' · <span style="color:var(--amber)">retired</span>' : '') + '</span>' +
+      (coreUsed[f.id] ? '<span class="tag">' + coreUsed[f.id] + ' filled</span>' : '') +
+      (f.locked
+        ? '<span class="cf-locked" style="margin-left:0">required</span>'
+        : '<button class="btn btn-ghost btn-xs" data-fd-core="' + esc(f.id) + '">' +
+          (off ? "Restore" : "Retire") + '</button>') +
+    '</div>';
+  };
+
+  $("fdList").innerHTML =
+    '<div class="grp-head" style="margin-top:0"><div class="grp-title">Built in</div><div class="grp-rule"></div>' +
+      '<div class="grp-count">' + coreOn + ' of ' + CORE_FIELDS.length + '</div></div>' +
+    '<div class="hint" style="margin-bottom:9px">These ship with the form. Retiring one works exactly like your own ' +
+      'fields — it comes off new leases, and any lease that already has a value keeps it. Location and Expiration ' +
+      'stay put because reminders and the calendar export are built on them.</div>' +
+    CORE_FIELDS.map(coreRow).join("") +
+
+    '<div class="grp-head"><div class="grp-title">Your fields</div><div class="grp-rule"></div>' +
+      '<div class="grp-count">' + live.length + '</div></div>' +
+    (live.length ? live.map((f, i) =>
+      '<div class="rem-row">' +
+        '<input class="input" style="flex:1;min-width:150px" data-fd-label="' + idx(f) + '" value="' + esc(f.label) + '">' +
+        '<span class="rem-when">' + esc(FIELD_TYPES[f.type]) + '</span>' +
+        (used[f.id] ? '<span class="tag">' + used[f.id] + ' filled</span>' : '') +
+        '<button class="btn btn-ghost btn-xs" data-fd-up="' + idx(f) + '"' + (i === 0 ? " disabled" : "") + '>↑</button>' +
+        '<button class="btn btn-ghost btn-xs" data-fd-down="' + idx(f) + '"' + (i === live.length - 1 ? " disabled" : "") + '>↓</button>' +
+        '<button class="btn btn-ghost btn-xs" data-fd-retire="' + idx(f) + '">Retire</button>' +
+      '</div>').join("")
+      : '<div class="hint">None of your own yet — add one below, or with <b>+ Add field</b> inside any lease.</div>') +
 
     (gone.length
-      ? '<div class="grp-head"><div class="grp-title">Retired</div><div class="grp-rule"></div>' +
+      ? '<div class="grp-head"><div class="grp-title">Retired — yours</div><div class="grp-rule"></div>' +
         '<div class="grp-count">' + gone.length + '</div></div>' +
         '<div class="hint" style="margin-bottom:9px">Off the form, but still showing on the leases that have a ' +
         'value. Restore puts one back on every lease; Delete drops the definition for good, which leaves any ' +
@@ -2272,6 +2675,300 @@ function harvestFieldLabels(){
     const f = FIELD_DRAFT[Number(el.dataset.fdLabel)];
     if (f) f.label = el.value.trim() || f.label;
   });
+}
+
+/* =====================================================================
+   LEASE ABSTRACTION — the PDF beside the form
+
+   The document is rendered with PDF.js so it carries a real text layer.
+   That text layer is the whole point: it lets you drag across wording in
+   the lease and drop it straight into a field, instead of reading the PDF
+   in one window and retyping into another.
+
+   Click-to-fill is a two-part handshake. Focusing a field (or hitting its ⌖)
+   ARMS it; the next selection you finish inside the PDF pane fills it. If
+   nothing is armed the pane behaves like any other document — select and
+   copy freely.
+   ===================================================================== */
+const PDFJS_VER = "3.11.174";
+const PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/" + PDFJS_VER + "/";
+let _pdfjsP = null;
+function ensurePdfJs(){
+  if (window.pdfjsLib) return Promise.resolve(true);
+  if (_pdfjsP) return _pdfjsP;
+  _pdfjsP = new Promise(res => {
+    const sc = document.createElement("script");
+    sc.src = PDFJS_BASE + "pdf.min.js";
+    sc.onload = () => {
+      if (!window.pdfjsLib) return res(false);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.js";
+      res(true);
+    };
+    sc.onerror = () => { _pdfjsP = null; res(false); };
+    document.head.appendChild(sc);
+  });
+  return _pdfjsP;
+}
+
+let PDF_DOC = null, PDF_URL = "", PDF_SCALE = 1.25, PDF_PAGE = 1, PDF_TOKEN = 0;
+
+function pdfDocsOnDraft(){
+  return (DRAFT && DRAFT.documents ? DRAFT.documents : [])
+    .filter(f => /pdf/i.test(f.mimetype || "") || /\.pdf$/i.test(f.filename || f.url || ""));
+}
+function setSplit(on){
+  const b = $("editBody");
+  b.classList.toggle("split", !!on);
+  $("editBack").querySelector(".modal").classList.toggle("wide", !!on);
+  $("pdfShowBtn").classList.toggle("hidden", !!on || !pdfDocsOnDraft().length);
+  $("paneToggle").classList.toggle("hidden", !on);
+  if (!on) { armCapture(null); b.classList.remove("show-pdf"); }
+}
+function fillPdfDocSelect(){
+  const docs = pdfDocsOnDraft();
+  const sel = $("pdfDocSel");
+  sel.innerHTML = docs.map((f, i) => '<option value="' + i + '">' + esc(f.name || f.filename || ("Document " + (i+1))) + '</option>').join("");
+  sel.classList.toggle("hidden", docs.length < 2);
+}
+async function openPdfPane(index){
+  const docs = pdfDocsOnDraft();
+  if (!docs.length) { setSplit(false); return; }
+  const doc = docs[Math.min(index || 0, docs.length - 1)];
+  fillPdfDocSelect();
+  $("pdfDocSel").value = String(docs.indexOf(doc));
+  setSplit(true);
+  await renderPdf(doc.url);
+}
+
+const pdfScroll = () => $("pdfScroll");
+function pdfMessage(html){ pdfScroll().innerHTML = '<div class="pdf-msg">' + html + '</div>'; }
+
+async function renderPdf(url){
+  const token = ++PDF_TOKEN;
+  PDF_URL = url;
+  PDF_DOC = null;
+  PDF_PAGE = 1;
+  $("pdfCount").textContent = "…";
+  pdfMessage("Loading the document…");
+
+  if (!await ensurePdfJs()) { pdfFallbackFrame(url, "PDF.js didn't load"); return; }
+  if (token !== PDF_TOKEN) return;
+
+  try {
+    PDF_DOC = await pdfjsLib.getDocument({ url, withCredentials: false }).promise;
+  } catch (e) {
+    console.warn("[pdf] load failed:", e && e.message);
+    pdfFallbackFrame(url, "This browser couldn't read the file directly");
+    return;
+  }
+  if (token !== PDF_TOKEN) return;
+
+  pdfScroll().innerHTML = "";
+  $("pdfCount").textContent = "1 / " + PDF_DOC.numPages;
+  for (let n = 1; n <= PDF_DOC.numPages; n++) {
+    if (token !== PDF_TOKEN) return;
+    await renderPdfPage(n, token);
+  }
+  watchPdfPage();
+}
+
+async function renderPdfPage(n, token){
+  const page = await PDF_DOC.getPage(n);
+  if (token !== PDF_TOKEN) return;
+  const viewport = page.getViewport({ scale: PDF_SCALE * (window.devicePixelRatio > 1 ? 1 : 1) });
+
+  const wrap = document.createElement("div");
+  wrap.className = "pdf-page";
+  wrap.dataset.page = n;
+  wrap.style.width = Math.floor(viewport.width) + "px";
+  wrap.style.height = Math.floor(viewport.height) + "px";
+
+  const canvas = document.createElement("canvas");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.floor(viewport.width * dpr);
+  canvas.height = Math.floor(viewport.height * dpr);
+  canvas.style.width  = Math.floor(viewport.width) + "px";
+  canvas.style.height = Math.floor(viewport.height) + "px";
+  wrap.appendChild(canvas);
+
+  const layer = document.createElement("div");
+  layer.className = "textLayer";
+  layer.style.width  = Math.floor(viewport.width) + "px";
+  layer.style.height = Math.floor(viewport.height) + "px";
+  layer.style.setProperty("--scale-factor", String(PDF_SCALE));
+  wrap.appendChild(layer);
+
+  pdfScroll().appendChild(wrap);
+
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  if (token !== PDF_TOKEN) return;
+
+  try {
+    const textContent = await page.getTextContent();
+    // The parameter was renamed between PDF.js majors; passing both keeps this
+    // working whichever build the CDN serves.
+    const task = pdfjsLib.renderTextLayer({
+      textContent, textContentSource: textContent,
+      container: layer, viewport, textDivs: []
+    });
+    if (task && task.promise) await task.promise;
+  } catch (e) {
+    console.warn("[pdf] text layer failed on page " + n + ":", e && e.message);
+  }
+}
+
+/* Native viewer fallback: still readable and scrollable beside the form, just
+   without click-to-fill, and it says so rather than looking broken. */
+function pdfFallbackFrame(url, why){
+  pdfScroll().innerHTML =
+    '<div class="pdf-msg" style="padding:12px 14px 0">' + esc(why) +
+    ' — showing it in the browser\'s own viewer. You can still read and scroll it here; ' +
+    'click-to-fill needs the text layer, so type those values in.</div>' +
+    '<iframe class="pdf-frame" style="height:calc(100% - 76px);min-height:420px" src="' + esc(url) + '#view=FitH"></iframe>';
+  $("pdfCount").textContent = "—";
+}
+
+function watchPdfPage(){
+  const sc = pdfScroll();
+  sc.onscroll = () => {
+    if (!PDF_DOC) return;
+    const mid = sc.scrollTop + sc.clientHeight * 0.35;
+    let cur = 1;
+    sc.querySelectorAll(".pdf-page").forEach(p => { if (p.offsetTop <= mid) cur = +p.dataset.page; });
+    if (cur !== PDF_PAGE) { PDF_PAGE = cur; $("pdfCount").textContent = cur + " / " + PDF_DOC.numPages; }
+  };
+}
+function gotoPdfPage(n){
+  if (!PDF_DOC) return;
+  n = Math.max(1, Math.min(PDF_DOC.numPages, n));
+  const el = pdfScroll().querySelector('.pdf-page[data-page="' + n + '"]');
+  if (el) pdfScroll().scrollTo({ top: el.offsetTop - 12, behavior: "smooth" });
+}
+async function zoomPdf(d){
+  PDF_SCALE = Math.max(0.6, Math.min(3, PDF_SCALE + d));
+  if (PDF_URL) await renderPdf(PDF_URL);
+}
+
+/* ---------------------------- click-to-fill ---------------------------- */
+let CAPTURE = null;   // { el, label, wrap }
+
+function fieldLabelFor(el){
+  const wrap = el.closest(".cf-field");
+  const lab = wrap && wrap.querySelector(".label");
+  if (!lab) return el.id;
+  return lab.childNodes[0] && lab.childNodes[0].nodeValue
+    ? lab.childNodes[0].nodeValue.trim().replace(/\s*\(optional\)$/i, "")
+    : (lab.textContent || "").trim();
+}
+/* The location field's real input is a hidden key, so a capture there is routed
+   into its search box instead — sweep the store's address in the lease and the
+   picker searches for it. */
+function captureTargetFor(el){ return (el && el.id === "fProperty") ? $("fPropSearch") : el; }
+function armCapture(el){
+  el = captureTargetFor(el);
+  document.querySelectorAll(".cf-field.armed").forEach(n => n.classList.remove("armed"));
+  document.querySelectorAll(".cf-grab.on").forEach(n => n.classList.remove("on"));
+  if (!el || !$("editBody").classList.contains("split") || !$("pdfFillOn").checked) {
+    CAPTURE = null;
+    $("pdfPane").classList.remove("armed");
+    return;
+  }
+  const wrap = el.closest(".cf-field");
+  CAPTURE = { el, label: fieldLabelFor(el), wrap };
+  if (wrap) {
+    wrap.classList.add("armed");
+    const g = wrap.querySelector(".cf-grab");
+    if (g) g.classList.add("on");
+  }
+  $("pdfPane").classList.add("armed");
+  $("capBanner").innerHTML = '<span>Select the text for <b>' + esc(CAPTURE.label) + '</b> in the PDF</span>' +
+    '<span class="cb-esc">Esc to cancel</span>';
+}
+
+/* Loose date parsing — leases write dates every way there is. */
+const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+function parseLooseDate(t){
+  const s = t.replace(/(\d)(st|nd|rd|th)\b/gi, "$1").replace(/[,]/g, " ").replace(/\s+/g, " ").trim();
+  let m = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(s);
+  if (m) return m[1] + "-" + pad(+m[2]) + "-" + pad(+m[3]);
+  m = /\b(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})\b/.exec(s);
+  if (m) {
+    let y = +m[3]; if (y < 100) y += y < 50 ? 2000 : 1900;
+    return y + "-" + pad(+m[1]) + "-" + pad(+m[2]);          // US order, as written in US leases
+  }
+  const mon = "(" + MONTHS.join("|") + "|" + MONTHS.map(x => x.slice(0,3)).join("|") + ")";
+  m = new RegExp("\\b" + mon + "\\.? (\\d{1,2}) (\\d{4})\\b", "i").exec(s);
+  if (m) return m[3] + "-" + pad(MONTHS.findIndex(x => x.startsWith(m[1].toLowerCase().slice(0,3))) + 1) + "-" + pad(+m[2]);
+  m = new RegExp("\\b(\\d{1,2}) " + mon + "\\.? (\\d{4})\\b", "i").exec(s);
+  if (m) return m[3] + "-" + pad(MONTHS.findIndex(x => x.startsWith(m[2].toLowerCase().slice(0,3))) + 1) + "-" + pad(+m[1]);
+  return "";
+}
+/* A PDF text layer hands back whole lines, so a sweep across "LANDLORD:
+   Westgate Holdings, LLC" or "4. NOTICE. Tenant shall give ..." brings the
+   clause number and the label along with the value. Strip those, or every
+   captured value arrives with its own heading attached. */
+function stripFieldPrefix(t){
+  let s = t;
+  s = s.replace(/^\s*\(?\d+(?:\.\d+)*\)?\s*[.)]\s+/, "");            // "3." / "3.1)" / "(4)"
+  s = s.replace(/^([A-Za-z][A-Za-z0-9 /&'()#.-]{0,32}):[ \t]+/, ""); // "Landlord:  " — the required
+  s = s.replace(/^[A-Z][A-Z0-9 /&'()#-]{2,30}\.\s+/, "");            // space keeps "https://" safe
+  return s.trim() || t.trim();
+}
+/* The first number in a swept line is usually the clause number, not the value.
+   The longest run of digits is what was actually being pointed at. */
+function pickNumber(t){
+  const nums = (t.match(/-?\d[\d,]*(?:\.\d+)?/g) || []).map(x => x.replace(/,/g, ""));
+  if (!nums.length) return "";
+  return nums.slice().sort((a, b) =>
+    b.replace(/\D/g, "").length - a.replace(/\D/g, "").length)[0];
+}
+function coerceForInput(el, raw){
+  const one = stripFieldPrefix(raw.replace(/\s+/g, " ").trim());
+  if (el.tagName === "TEXTAREA")
+    return stripFieldPrefix(raw.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim());
+  if (el.type === "date")   return parseLooseDate(one) || parseLooseDate(raw);
+  if (el.type === "number") return pickNumber(one) || pickNumber(raw);
+  if (el.type === "email") { const m = /[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+/.exec(raw); return m ? m[0] : one; }
+  if (el.type === "tel")   { const m = /\+?\d[\d ()\-.]{6,}\d/.exec(raw); return m ? m[0].trim() : one; }
+  if (el.tagName === "SELECT") {
+    const low = raw.replace(/\s+/g, " ").trim().toLowerCase();
+    const opts = [...el.options].filter(o => o.value);
+    const hit = opts.find(o => o.text.toLowerCase() === low)
+             || opts.find(o => low.includes(o.text.toLowerCase()))
+             || opts.find(o => o.text.toLowerCase().includes(low));
+    return hit ? hit.value : null;
+  }
+  return one;
+}
+function finishCapture(){
+  if (!CAPTURE) return;
+  const sel = window.getSelection();
+  const raw = sel ? sel.toString() : "";
+  if (!raw.trim()) return;                       // a plain click, not a selection
+  if (!$("pdfPane").contains(sel.anchorNode)) return;
+
+  const { el, label } = CAPTURE;
+  const val = coerceForInput(el, raw);
+  if (val === null) { toast('“' + raw.trim().slice(0, 40) + '” doesn\'t match any ' + label + ' option', "err"); return; }
+  if (val === "") {
+    toast(el.type === "date" ? "Couldn't read a date out of that selection"
+                             : "Couldn't read a number out of that selection", "err");
+    return;
+  }
+  el.value = val;
+  el.dispatchEvent(new Event("input",  { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  if (el.id === "fPropSearch") { openCombo(true); el.focus(); }
+  if (CAPTURE.wrap) {
+    CAPTURE.wrap.classList.remove("filled");
+    void CAPTURE.wrap.offsetWidth;               // restart the flash
+    CAPTURE.wrap.classList.add("filled");
+  }
+  toast(label + " ← " + String(val).slice(0, 46));
+  sel.removeAllRanges();
+  // Move on: keep the field armed so a mis-grab can simply be redone.
 }
 
 /* ---- documents (Filestack) ----
@@ -2330,7 +3027,11 @@ function uploadDocs(){
         });
       });
       renderDraftDocs();
-      toast((res.filesUploaded || []).length + " file(s) attached — remember to save the lease");
+      const n = (res.filesUploaded || []).length;
+      // Straight into the side-by-side: that's the point of uploading first.
+      $("editBody").classList.remove("first");
+      if (pdfDocsOnDraft().length) openPdfPane(pdfDocsOnDraft().length - 1);
+      toast(n + " file(s) attached — remember to save the lease");
     }
   }).open();
 }
@@ -2788,6 +3489,9 @@ function bind(){
 
     const cfd = e.target.closest("[data-cf-del]");
     if (cfd) { retireField(cfd.dataset.cfDel); return; }
+
+    const core = e.target.closest("[data-core-del]");
+    if (core) { retireCoreField(core.dataset.coreDel); return; }
   });
 
   /* --- lease detail --- */
@@ -2822,6 +3526,43 @@ function bind(){
   });
   $("fieldsBtn").addEventListener("click", openFieldManager);
   $("cfAddBtn").addEventListener("click", openAddField);
+
+  /* --- PDF pane + click-to-fill --- */
+  $("pfUpload").addEventListener("click", uploadDocs);
+  $("pfSkip").addEventListener("click", () => $("editBody").classList.remove("first"));
+  $("pdfShowBtn").addEventListener("click", () => openPdfPane(+($("pdfDocSel").value || 0)));
+  $("pdfHide").addEventListener("click", () => setSplit(false));
+  $("pdfDocSel").addEventListener("change", e => openPdfPane(+e.target.value));
+  $("pdfPrev").addEventListener("click", () => gotoPdfPage(PDF_PAGE - 1));
+  $("pdfNext").addEventListener("click", () => gotoPdfPage(PDF_PAGE + 1));
+  $("pdfIn").addEventListener("click",  () => zoomPdf(0.25));
+  $("pdfOut").addEventListener("click", () => zoomPdf(-0.25));
+  $("pdfFillOn").addEventListener("change", e => { if (!e.target.checked) armCapture(null); });
+  $("paneToggle").addEventListener("click", e => {
+    const b = e.target.closest("[data-pane]");
+    if (!b) return;
+    $("editBody").classList.toggle("show-pdf", b.dataset.pane === "pdf");
+    $("paneToggle").querySelectorAll(".vtab").forEach(t => t.classList.toggle("on", t === b));
+  });
+
+  // Focusing a field arms it. Typing still works — arming only changes what a
+  // completed selection inside the PDF pane does.
+  $("formPane").addEventListener("focusin", e => {
+    const el = e.target;
+    if (!el.matches("input, select, textarea")) return;
+    if (!el.closest(".cf-field")) { armCapture(null); return; }
+    armCapture(el);
+  });
+  $("formPane").addEventListener("click", e => {
+    const g = e.target.closest("[data-grab]");
+    if (!g) return;
+    e.preventDefault();
+    const el = $(g.dataset.grab);
+    if (el) armCapture(el);
+  });
+  // A finished selection inside the pane is the second half of the handshake.
+  $("pdfPane").addEventListener("mouseup", () => setTimeout(finishCapture, 0));
+  $("pdfPane").addEventListener("touchend", () => setTimeout(finishCapture, 30));
   $("afClose").addEventListener("click", closeAddField);
   $("afCancel").addEventListener("click", closeAddField);
   $("afSave").addEventListener("click", commitAddField);
@@ -2854,6 +3595,14 @@ function bind(){
     renderFieldDraft();
   });
   $("fdList").addEventListener("click", e => {
+    const core = e.target.closest("[data-fd-core]");
+    if (core) {
+      harvestFieldLabels();
+      const id = core.dataset.fdCore;
+      CORE_DRAFT = CORE_DRAFT.includes(id) ? CORE_DRAFT.filter(x => x !== id) : CORE_DRAFT.concat([id]);
+      renderFieldDraft();
+      return;
+    }
     const up = e.target.closest("[data-fd-up]"), dn = e.target.closest("[data-fd-down]"),
           ret = e.target.closest("[data-fd-retire]"), res = e.target.closest("[data-fd-restore]"),
           del = e.target.closest("[data-fd-del]");
@@ -2892,7 +3641,7 @@ function bind(){
     const btn = $("fieldSave");
     btn.disabled = true; btn.textContent = "Saving…";
     try {
-      await saveFields(FIELD_DRAFT);
+      await saveFields(FIELD_DRAFT, CORE_DRAFT);
       closeFieldManager();
       toast("Fields saved — they're on every lease now");
     } catch (e) {
@@ -2961,6 +3710,36 @@ function bind(){
   $("propClose").addEventListener("click", closePropEditor);
   $("propCancel").addEventListener("click", closePropEditor);
   $("fPropNew").addEventListener("click", () => openPropEditor("", { fromLease: true }));
+
+  /* --- searchable location picker --- */
+  $("fPropSearch").addEventListener("focus", () => { $("fPropSearch").select(); openCombo(true); });
+  $("fPropSearch").addEventListener("input", () => { COMBO_HI = -1; openCombo(true); });
+  $("fPropSearch").addEventListener("keydown", e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); comboMove(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); comboMove(-1); }
+    else if (e.key === "Enter") {
+      // Enter with a highlighted row picks it; otherwise let the form be.
+      if (COMBO_OPEN && COMBO_HI >= 0 && COMBO_ROWS[COMBO_HI]) {
+        e.preventDefault(); setPropertyChoice(COMBO_ROWS[COMBO_HI].key);
+      } else if (COMBO_OPEN && COMBO_ROWS.length === 1) {
+        e.preventDefault(); setPropertyChoice(COMBO_ROWS[0].key);
+      }
+    } else if (e.key === "Escape" && COMBO_OPEN) {
+      e.preventDefault(); e.stopPropagation();
+      setPropertyChoice($("fProperty").value);   // snap the text back to the pick
+    }
+  });
+  $("fPropSearch").addEventListener("blur", () => {
+    // Late enough for a click on an option to land first.
+    setTimeout(() => { if (COMBO_OPEN) setPropertyChoice($("fProperty").value); }, 160);
+  });
+  $("fPropList").addEventListener("mousedown", e => {
+    const o = e.target.closest("[data-combo]");
+    if (!o) return;
+    e.preventDefault();
+    setPropertyChoice(o.dataset.combo);
+  });
+  $("fPropClear").addEventListener("click", () => { setPropertyChoice(""); $("fPropSearch").focus(); });
   $("propSave").addEventListener("click", async () => {
     const name = $("pName").value.trim();
     if (!name) { toast("Give the property a name", "err"); return; }
@@ -3011,6 +3790,7 @@ function bind(){
     $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).classList.remove("on"); }));
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    if (CAPTURE) { armCapture(null); return; }
     if ($("notifPanel").classList.contains("on")) return openNotif(false);
     // Innermost first, so Escape in the field manager doesn't also drop the
     // lease editor underneath it.
@@ -3028,6 +3808,7 @@ function showApp(on){
 
 document.addEventListener("DOMContentLoaded", () => {
   bind();
+  initCoreFieldControls();
   showApp(false);
   $("verLabel").textContent = APP_VERSION;
 
@@ -3084,18 +3865,56 @@ document.addEventListener("DOMContentLoaded", () => {
         No collections need to be created by hand — the app writes "leases",
         "properties" and site/fields the first time you save something.
 
-     2b. CUSTOM FIELDS
+     2b. FIELDS
+        The field manager (Properties -> "Lease fields") lists EVERY field on
+        the lease form: the ones that ship with it and any you add. Both kinds
+        carry a small x on their label that appears when you hover the field.
+        Location and Expiration are the two exceptions and are marked
+        "required" — reminders and the calendar export are built on them.
+
+     2b-i. CUSTOM FIELDS
         "+ Add field" sits in the frozen header of the lease editor, so it is
         reachable however far down the form you are. A field you add is stored
         once at site/fields and appears on EVERY lease from then on, including
         ones already saved. Nothing is ever required.
 
-        Hover any field in "Additional details" and a small x appears in its
-        corner. That RETIRES the field: it comes off the form for new leases and
-        for any lease with no value in it, but every lease that already holds a
-        value keeps the field, the value, and a small "retired" tag. Restore one
-        from Properties -> "Lease fields", which also does renaming, reordering
-        and (if you really want the definition gone) permanent deletion.
+        Hovering a field puts a small x on its label. That RETIRES the field:
+        it comes off the form for new leases and for any lease with no value in
+        it, but every lease that already holds a value keeps the field, the
+        value, and a small "retired" tag. Restore one from Properties ->
+        "Lease fields", which also does renaming, reordering and (if you really
+        want the definition gone) permanent deletion. Built-in fields work the
+        same way; their hidden list is stored at site/fields as "hiddenCore".
+
+     2b-ii. ABSTRACTING FROM THE PDF
+        A new lease opens on the document, not the form: upload the lease PDF
+        and it renders (PDF.js, pulled from cdnjs on demand) in a pane beside
+        the fields. Click a field — or its small "pdf" button — and it arms:
+        the pane outlines, a banner names the field, and the next text you drag
+        across in the PDF becomes that field's value. Esc cancels, and the
+        click-to-fill switch in the toolbar turns the whole behaviour off so the
+        pane is just a document you can read and copy from.
+
+        Captured text is coerced to the field: dates are parsed out of "April 1,
+        2019" or "4/1/19", numbers ignore the clause number at the head of a
+        paragraph and take the longest run of digits, emails and phones are
+        picked out of the line, and dropdowns match on the option text. A
+        leading "LANDLORD:" or "3. RENEWAL OPTIONS." is stripped, because a PDF
+        text layer hands back whole lines. Grabbing into Location searches the
+        property picker instead of setting a value — sweep the premises address
+        and it finds the FindMi store.
+
+        If cdnjs or the file itself can't be read, the pane falls back to the
+        browser's own PDF viewer: still readable side by side, but you type
+        those values in. Text layers only exist in digital PDFs — a scanned
+        lease has no selectable text, so it needs OCR before click-to-fill can
+        do anything with it.
+
+     2b-iii. THE LOCATION PICKER
+        Location is a search box, not a dropdown. Type any part of a store
+        number, name, street or entity and the list narrows; arrow keys and
+        Enter pick without touching the mouse. With several hundred FindMi
+        stores that beats scrolling a native <select>.
 
      2c. PROPERTY FILES
         Files, icons and the manifest are referenced with RELATIVE paths, not
