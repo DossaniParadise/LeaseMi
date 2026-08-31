@@ -1,0 +1,2689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>DPM LeaseMi</title>
+<meta name="description" content="Dossani Paradise Management — lease documents, expiration reminders and renewal calendar in one place.">
+
+<link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="shortcut icon" href="favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="LeaseMi">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#0f6f74">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+<!-- Filestack (lease PDF uploads) — same picker the HR Portal uses -->
+<script src="https://static.filestackapi.com/filestack-js/3.x.x/filestack.min.js"></script>
+<link rel="stylesheet" href="https://static.filestackapi.com/picker/1.39.15/main.css">
+
+<!-- Firebase (compat build: no bundler needed for a single-file app) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<!-- =========================================================================
+     CONFIG
+
+     Everything below is public by design — every Firebase web app ships its
+     config in the browser. What protects the data is Firebase Authentication
+     plus the Firestore security rules, NOT hiding these values. The rules
+     that go with this build are printed at the very bottom of this file.
+     ========================================================================= -->
+<script>
+  const FIREBASE_CONFIG = {
+    apiKey: "AIzaSyBgdFqFxqoV7boMAefRWXppgYCbOAcjJdk",
+    authDomain: "leasemi-56f56.firebaseapp.com",
+    projectId: "leasemi-56f56",
+    storageBucket: "leasemi-56f56.firebasestorage.app",
+    messagingSenderId: "505016956832",
+    appId: "1:505016956832:web:dc90d3fbe48438820b96c5"
+  };
+
+  /* Firestore layout
+     leases/{id}       one lease agreement (see newLease() for the shape)
+     properties/{id}   properties added by hand, i.e. not in FindMi
+     site/admins       optional { emails: [...] } allowlist. If the document
+                       is missing, every signed-in account can edit — which is
+                       the mode this build ships in. Drop the doc in later and
+                       tighten the rules if you ever want a read-only tier. */
+  const LEASES_COL = "leases";
+  const PROPS_COL  = "properties";
+  const SITE_COL   = "site";
+  const ADMINS_DOC = "admins";
+  /* site/fields holds the custom fields you add yourself — one shared list, so
+     a field added while entering one lease shows up on every lease after it.
+     Values live on each lease under "custom". Nothing here is ever required. */
+  const FIELDS_DOC = "fields";
+
+  /* Filestack. Public key, same app as the HR Portal / PayMi. Lock it to your
+     domains in the Filestack dashboard, otherwise anyone who views source can
+     upload against your quota. */
+  const FILESTACK_API_KEY = "Afe1LdETdKFIBOgrA4TgLz";
+
+  /* FindMi / the alignment master. Read-only GET — LeaseMi never writes here.
+     Store records give us the location list; anything not in FindMi (offices,
+     billboards, land, storage) is added under Properties instead. */
+  const FINDMI_API = "https://alignment-api-khaki.vercel.app/api/dpm-alignment";
+  const FINDMI_URL = "https://dossaniparadise.github.io/DPM-FindMi/";
+
+  const APP_VERSION = "1.0";
+</script>
+
+<style>
+:root{
+  /* Sampled straight off the LeaseMi logo: the navy of the building, the blue
+     of "Lease", the orange of "Mi" and its clock face. Red stays reserved for
+     expiries and destructive actions. */
+  --ground:#f1f4f8; --panel:#ffffff; --panel-2:#f5f7fa; --panel-3:#eaeff5;
+  --line:#dbe2ec; --line-soft:#e8edf4;
+  --ink:#16202e; --ink-mid:#4d5c72; --ink-dim:#8592a5;
+  --accent:#2f76ac; --accent-deep:#11375c; --accent-soft:#e6f0f8;
+  --navy:#11375c; --orange:#e87731; --gold:#fcc05e;
+  --blue:#2563eb; --green:#059669; --amber:#ea7317; --red:#dc2626; --violet:#e87731;
+
+  /* Lease lifecycle */
+  --s-expired:#dc2626;   /* past the expiration date          */
+  --s-critical:#ea580c;  /* 30 days or less                   */
+  --s-warning:#d97706;   /* 90 days or less                   */
+  --s-watch:#2f76ac;     /* 180 days or less                  */
+  --s-ok:#059669;        /* comfortably out                   */
+  --s-none:#8a96a8;      /* no expiration date on file        */
+
+  --radius:11px; --radius-sm:8px;
+  --shadow:0 8px 26px rgba(40,55,80,.12);
+  --shadow-lg:0 18px 44px rgba(20,30,50,.20);
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+  --disp:'Archivo',system-ui,sans-serif;
+  --body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{background:var(--ground);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5;
+  -webkit-font-smoothing:antialiased;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
+  background-size:46px 46px;opacity:.6;
+  mask-image:radial-gradient(ellipse 90% 70% at 50% 0%,#000 25%,transparent 100%);
+  -webkit-mask-image:radial-gradient(ellipse 90% 70% at 50% 0%,#000 25%,transparent 100%)}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit}
+a{color:var(--accent)}
+.hidden{display:none!important}
+.mono{font-family:var(--mono)}
+
+/* ===================== TOPBAR ===================== */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:14px;padding:11px 18px;
+  background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex-shrink:0}
+.brand-logo{height:28px;width:auto;display:block}
+.brand-sub{font-family:var(--mono);font-size:8.5px;line-height:1.25;color:var(--ink-dim);letter-spacing:.13em;
+  text-transform:uppercase;border-left:1px solid var(--line);padding-left:10px}
+@media(max-width:640px){.brand-sub{display:none}}
+@media(max-width:520px){.brand-logo{height:24px}}
+.topbar-spacer{flex:1}
+.navtabs{display:flex;gap:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:3px}
+.navtab{background:transparent;border:0;border-radius:7px;padding:8px 14px;font-size:13.5px;font-weight:600;
+  color:var(--ink-mid);transition:.15s;white-space:nowrap}
+.navtab:hover{color:var(--accent)}
+.navtab.on{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(40,55,80,.14)}
+.who{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2;text-align:right;min-width:0}
+.who-name{font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+.who-role{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.icon-btn{background:var(--panel-2);border:1px solid var(--line);color:var(--ink-mid);width:38px;height:38px;
+  border-radius:9px;font-size:15px;display:grid;place-items:center;transition:.15s;position:relative;flex-shrink:0}
+.icon-btn:hover{border-color:var(--accent);color:var(--accent)}
+.bell-badge{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;
+  background:var(--red);color:#fff;font-family:var(--mono);font-size:10px;font-weight:700;display:grid;place-items:center;
+  border:2px solid var(--panel);line-height:1}
+.wrap{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:22px 18px 90px}
+
+/* ===================== LOGIN ===================== */
+.login-stage{position:relative;z-index:1;min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-card{width:100%;max-width:460px;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  box-shadow:var(--shadow);overflow:hidden}
+.login-banner{display:block;width:100%;height:auto;border-bottom:1px solid var(--line-soft)}
+.login-head{padding:16px 30px 14px;border-bottom:1px solid var(--line-soft);text-align:center}
+.login-tag{color:var(--ink-mid);font-size:12.5px;font-family:var(--mono);letter-spacing:.06em}
+.login-body{padding:24px 30px 30px;display:flex;flex-direction:column;gap:16px}
+.login-err{background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);color:#b91c1c;border-radius:8px;
+  padding:11px 13px;font-size:13px}
+.login-foot{font-size:11px;color:var(--ink-dim);text-align:center;font-family:var(--mono);letter-spacing:.06em;padding-top:2px}
+
+/* ===================== FORM ELEMENTS ===================== */
+.field{display:flex;flex-direction:column;gap:7px;min-width:0}
+.label{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-mid)}
+.hint{font-size:11.5px;color:var(--ink-dim);line-height:1.45}
+.input,select.input,textarea.input{background:var(--panel-2);border:1px solid var(--line);border-radius:9px;
+  padding:12px 13px;color:var(--ink);font-size:14.5px;width:100%;transition:.15s}
+.input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(15,111,116,.15)}
+.input::placeholder{color:var(--ink-dim)}
+textarea.input{min-height:82px;resize:vertical;line-height:1.5}
+select.input{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' stroke='%238a96a8' stroke-width='2' fill='none' stroke-linecap='round'/></svg>");
+  background-repeat:no-repeat;background-position:right 13px center;padding-right:34px}
+.btn{border:1px solid transparent;border-radius:9px;padding:12px 17px;font-weight:600;font-size:14.5px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:.15s;white-space:nowrap;text-decoration:none}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent-deep);font-weight:700}
+.btn-primary:hover{background:var(--accent-deep)}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed}
+.btn-ghost{background:var(--panel-2);color:var(--ink);border-color:var(--line)}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+.btn-danger{background:transparent;color:var(--red);border-color:rgba(220,38,38,.35)}
+.btn-danger:hover{background:rgba(220,38,38,.08)}
+.btn-sm{padding:8px 12px;font-size:12.5px;border-radius:7px}
+.btn-xs{padding:5px 9px;font-size:11.5px;border-radius:6px;gap:5px}
+.btn-block{width:100%}
+.row{display:grid;gap:14px}
+.row-2{grid-template-columns:1fr 1fr}
+.row-3{grid-template-columns:1fr 1fr 1fr}
+@media(max-width:680px){.row-2,.row-3{grid-template-columns:1fr}}
+
+/* ===================== PAGE HEAD / TILES ===================== */
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.page-title{font-family:var(--disp);font-weight:900;font-size:26px;letter-spacing:-.01em;line-height:1.05}
+.page-meta{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);letter-spacing:.1em;text-transform:uppercase;margin-top:6px}
+.head-actions{display:flex;gap:9px;flex-wrap:wrap}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-bottom:18px}
+@media(max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px 15px;text-align:left;
+  transition:.15s;position:relative;overflow:hidden}
+button.tile{cursor:pointer;width:100%}
+button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:var(--shadow)}
+.tile.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(15,111,116,.16)}
+.tile-n{font-family:var(--disp);font-weight:900;font-size:29px;line-height:1;letter-spacing:-.02em}
+.tile-l{font-family:var(--mono);font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-dim);margin-top:7px}
+.tile::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tc,var(--line))}
+
+/* ===================== ALERT BANNER (FixMi-style cross-app notice) ===================== */
+.alert-note{display:flex;gap:13px;background:linear-gradient(100deg,rgba(234,88,12,.10),rgba(234,88,12,.03));
+  border:1px solid rgba(234,88,12,.32);border-radius:12px;padding:14px 16px;margin-bottom:18px;align-items:flex-start}
+.alert-note.calm{background:linear-gradient(100deg,rgba(15,111,116,.09),rgba(15,111,116,.02));border-color:rgba(15,111,116,.3)}
+.an-ic{font-size:21px;line-height:1.1;flex-shrink:0}
+.an-t{flex:1;min-width:0;font-size:14px}
+.an-t b{font-weight:700}
+.an-t .an-sub{color:var(--ink-mid);font-size:12.5px;margin-top:3px}
+.an-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+
+/* ===================== NOTIFICATION PANEL ===================== */
+.notif-back{position:fixed;inset:0;z-index:60;background:rgba(15,23,35,.4);opacity:0;pointer-events:none;transition:.2s}
+.notif-back.on{opacity:1;pointer-events:auto}
+.notif-panel{position:fixed;top:0;right:0;bottom:0;width:min(430px,100vw);z-index:61;background:var(--panel);
+  border-left:1px solid var(--line);box-shadow:var(--shadow-lg);transform:translateX(102%);transition:transform .26s cubic-bezier(.16,1,.3,1);
+  display:flex;flex-direction:column}
+.notif-panel.on{transform:translateX(0)}
+.np-head{padding:17px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+.np-title{font-family:var(--disp);font-weight:800;font-size:17px;flex:1}
+.np-body{flex:1;overflow-y:auto;padding:14px 16px 30px;display:flex;flex-direction:column;gap:10px}
+.np-foot{border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:9px;background:var(--panel-2)}
+.notif{border:1px solid var(--line);border-left:4px solid var(--nc,var(--accent));border-radius:10px;
+  padding:12px 13px;background:var(--panel-2)}
+.notif-top{display:flex;align-items:flex-start;gap:9px}
+.notif-name{font-weight:700;font-size:14px;line-height:1.3;flex:1;min-width:0}
+.notif-when{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--nc,var(--accent));
+  font-weight:700;white-space:nowrap}
+.notif-sub{font-size:12.5px;color:var(--ink-mid);margin-top:5px;line-height:1.45}
+.notif-acts{display:flex;gap:7px;margin-top:10px;flex-wrap:wrap}
+.np-empty{text-align:center;padding:46px 20px;color:var(--ink-dim)}
+.np-empty .big{font-size:38px;margin-bottom:10px}
+
+/* ===================== LEASE LIST ===================== */
+.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+.toolbar .input{width:auto;flex:1;min-width:190px}
+.toolbar select.input{flex:0 0 auto;min-width:160px}
+.lease-list{display:flex;flex-direction:column;gap:10px}
+.lease-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px;
+  display:flex;gap:15px;align-items:flex-start;transition:.15s;cursor:pointer;position:relative;overflow:hidden}
+.lease-card:hover{border-color:var(--accent);box-shadow:var(--shadow);transform:translateY(-1px)}
+.lease-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--lc,var(--line))}
+.lc-main{flex:1;min-width:0}
+.lc-title{font-family:var(--disp);font-weight:700;font-size:16.5px;line-height:1.25;letter-spacing:-.01em}
+.lc-sub{font-size:12.5px;color:var(--ink-mid);margin-top:4px}
+.lc-tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.tag{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
+  padding:4px 8px;border-radius:6px;background:var(--panel-3);color:var(--ink-mid);display:inline-flex;align-items:center;gap:5px}
+.tag .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.tag.docs{color:var(--accent);background:var(--accent-soft)}
+.tag.rem{color:var(--violet);background:rgba(124,58,237,.10)}
+.tag.custom{color:var(--blue);background:rgba(37,99,235,.10)}
+.lc-right{text-align:right;flex-shrink:0;min-width:118px}
+.lc-days{font-family:var(--disp);font-weight:900;font-size:23px;line-height:1;color:var(--lc,var(--ink))}
+.lc-days-l{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);margin-top:5px}
+.lc-exp{font-size:12.5px;color:var(--ink-mid);margin-top:8px;font-weight:600}
+.empty{text-align:center;padding:60px 20px;color:var(--ink-dim);background:var(--panel);border:1px dashed var(--line);border-radius:12px}
+.empty .big{font-size:42px;margin-bottom:12px}
+.empty h3{font-family:var(--disp);color:var(--ink);margin:0 0 6px;font-size:19px}
+
+/* group headers on the timeline */
+.grp-head{display:flex;align-items:center;gap:11px;margin:20px 0 8px}
+.grp-head:first-child{margin-top:0}
+.grp-title{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-mid);font-weight:700}
+.grp-rule{flex:1;height:1px;background:var(--line)}
+.grp-count{font-family:var(--mono);font-size:11px;color:var(--ink-dim)}
+
+/* ===================== MODAL ===================== */
+.backdrop{position:fixed;inset:0;z-index:70;background:rgba(15,23,35,.5);display:none;align-items:flex-start;
+  justify-content:center;padding:22px;overflow-y:auto}
+.backdrop.on{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow-lg);
+  width:100%;max-width:760px;margin:auto;overflow:hidden}
+.modal.narrow{max-width:470px}
+.modal-head{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;
+  position:sticky;top:0;background:var(--panel);z-index:2}
+.modal-title{font-family:var(--disp);font-weight:800;font-size:19px;flex:1;line-height:1.2;min-width:0}
+.modal-body{padding:20px 22px;display:flex;flex-direction:column;gap:16px}
+.modal-foot{padding:15px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;
+  background:var(--panel-2);flex-wrap:wrap}
+.modal-foot .spread{margin-right:auto}
+.sec{border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.sec-head{background:var(--panel-2);padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.sec-title{font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-mid);font-weight:700;flex:1}
+.sec-body{padding:14px}
+
+/* documents */
+.doc-row{display:flex;align-items:center;gap:11px;padding:10px 11px;border:1px solid var(--line);border-radius:9px;
+  background:var(--panel-2);margin-bottom:8px}
+.doc-row:last-child{margin-bottom:0}
+.doc-ic{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;background:rgba(220,38,38,.10);
+  color:var(--red);font-size:14px;font-weight:700;font-family:var(--mono);flex-shrink:0}
+.doc-name{flex:1;min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-meta{font-family:var(--mono);font-size:10px;color:var(--ink-dim);margin-top:2px;letter-spacing:.04em}
+
+/* reminders */
+.rem-row{display:flex;align-items:center;gap:9px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
+  background:var(--panel-2);margin-bottom:8px;flex-wrap:wrap}
+.rem-row:last-child{margin-bottom:0}
+.rem-when{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  padding:5px 9px;border-radius:6px;background:rgba(124,58,237,.11);color:var(--violet);white-space:nowrap}
+.rem-date{flex:1;min-width:120px;font-size:13px;color:var(--ink-mid)}
+.rem-date b{color:var(--ink);font-weight:600}
+.rem-add{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+.rem-add .field{flex:0 0 108px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:5px 11px;font-size:12px;
+  font-weight:600;color:var(--ink-mid);transition:.15s}
+.chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+/* detail view */
+.kv{display:grid;grid-template-columns:150px 1fr;gap:9px 14px;font-size:14px}
+@media(max-width:560px){.kv{grid-template-columns:1fr}.kv dt{margin-top:8px}}
+.kv dt{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim);padding-top:3px}
+.kv dd{margin:0;color:var(--ink)}
+.countdown{display:flex;align-items:center;gap:14px;padding:15px 16px;border-radius:11px;
+  background:var(--panel-2);border:1px solid var(--line);border-left:4px solid var(--lc,var(--accent))}
+.cd-n{font-family:var(--disp);font-weight:900;font-size:34px;line-height:1;color:var(--lc,var(--ink))}
+.cd-t{flex:1;min-width:0}
+.cd-t b{display:block;font-size:14.5px}
+.cd-t span{font-size:12.5px;color:var(--ink-mid)}
+.bar{height:7px;border-radius:4px;background:var(--panel-3);overflow:hidden;margin-top:9px}
+.bar>i{display:block;height:100%;border-radius:4px;background:var(--lc,var(--accent));transition:width .4s}
+
+/* properties */
+.prop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:11px}
+.prop-card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px 15px}
+.prop-name{font-weight:700;font-size:14.5px;line-height:1.3}
+.prop-addr{font-size:12.5px;color:var(--ink-mid);margin-top:5px}
+.prop-foot{display:flex;gap:7px;margin-top:11px;align-items:center;flex-wrap:wrap}
+
+/* export */
+.exp-opt{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border:1px solid var(--line);
+  border-radius:10px;background:var(--panel-2);cursor:pointer;transition:.15s;margin-bottom:9px}
+.exp-opt:hover{border-color:var(--accent)}
+.exp-opt.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 2px rgba(15,111,116,.13)}
+.exp-opt input{margin-top:3px;accent-color:var(--accent);flex-shrink:0}
+.exp-opt b{display:block;font-size:14px}
+.exp-opt span{font-size:12.5px;color:var(--ink-mid)}
+.prev{font-family:var(--mono);font-size:11.5px;background:#0f172a;color:#cbd5e1;border-radius:9px;padding:13px;
+  max-height:230px;overflow:auto;white-space:pre;line-height:1.55}
+
+/* status pill */
+.pill{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  padding:4px 9px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.pill .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+
+/* misc */
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,30px);z-index:95;background:var(--panel);
+  border:1px solid var(--line);color:var(--ink);padding:12px 18px;border-radius:10px;font-size:14px;font-weight:500;
+  box-shadow:var(--shadow-lg);opacity:0;transition:.25s;max-width:90vw;display:flex;align-items:center;gap:9px;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.ok{border-color:rgba(5,150,105,.45)}
+.toast.err{border-color:rgba(220,38,38,.45)}
+.loader{position:fixed;inset:0;z-index:90;background:rgba(241,243,247,.75);backdrop-filter:blur(3px);
+  display:grid;place-items:center}
+.spin{width:38px;height:38px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;
+  animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.src{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:4px 9px;border-radius:20px;
+  border:1px solid var(--line);color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.src.live{color:var(--green);border-color:rgba(5,150,105,.4);background:rgba(5,150,105,.08)}
+.src.off{color:var(--red);border-color:rgba(220,38,38,.4);background:rgba(220,38,38,.07)}
+.foot{text-align:center;color:var(--ink-dim);font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;
+  text-transform:uppercase;padding:26px 0 4px}
+@media(max-width:820px){
+  .navtabs{order:9;width:100%;overflow-x:auto}
+  .topbar{flex-wrap:wrap;gap:10px}
+  .who{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ============================= LOGIN ============================= -->
+<div class="login-stage" id="loginStage">
+  <div class="login-card">
+    <img class="login-banner" src="data:image/webp;base64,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" alt="LeaseMi — track lease expirations and renewals">
+    <div class="login-head">
+      <div class="login-tag">Dossani Paradise Management · Lease register</div>
+    </div>
+    <div class="login-body">
+      <div class="field">
+        <label class="label" for="loginEmail">Email</label>
+        <input class="input" id="loginEmail" type="email" autocomplete="username" placeholder="you@dossaniparadise.com">
+      </div>
+      <div class="field">
+        <label class="label" for="loginPass">Password</label>
+        <input class="input" id="loginPass" type="password" autocomplete="current-password" placeholder="Password">
+      </div>
+      <div class="login-err hidden" id="loginErr"></div>
+      <button class="btn btn-primary btn-block" id="loginBtn">Sign in</button>
+      <button class="btn btn-ghost btn-block btn-sm" id="resetBtn" style="margin-top:-6px">Forgot password</button>
+      <div class="login-foot">Locations read live from FindMi</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================= APP ============================= -->
+<div id="app" class="hidden">
+
+  <div class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="data:image/png;base64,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" alt="LeaseMi">
+      <div class="brand-sub">Lease<br>Register</div>
+    </div>
+
+    <div class="navtabs" id="navtabs">
+      <button class="navtab on" data-view="dashboard">Dashboard</button>
+      <button class="navtab" data-view="leases">Leases</button>
+      <button class="navtab" data-view="calendar">Calendar export</button>
+      <button class="navtab" data-view="properties">Properties</button>
+    </div>
+
+    <div class="topbar-spacer"></div>
+    <div class="who">
+      <div class="who-name" id="whoName"></div>
+      <div class="who-role" id="whoRole">Signed in</div>
+    </div>
+    <button class="icon-btn" id="bellBtn" title="Reminders">🔔<span class="bell-badge hidden" id="bellBadge">0</span></button>
+    <button class="icon-btn" id="refreshBtn" title="Refresh locations from FindMi">⟳</button>
+    <button class="icon-btn" id="signoutBtn" title="Sign out">⏻</button>
+  </div>
+
+  <div class="wrap">
+
+    <!-- ---------------- DASHBOARD ---------------- -->
+    <div id="view-dashboard">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Dashboard</div>
+          <div class="page-meta" id="dashMeta">Loading…</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost btn-sm" id="dashExportBtn">⬇ Export calendar</button>
+          <button class="btn btn-primary btn-sm" id="dashAddBtn">+ Add lease</button>
+        </div>
+      </div>
+
+      <div id="dashBanner"></div>
+      <div class="tiles" id="dashTiles"></div>
+
+      <div class="grp-head">
+        <div class="grp-title">Next 12 months</div>
+        <div class="grp-rule"></div>
+        <div class="grp-count" id="dashUpcomingCount"></div>
+      </div>
+      <div class="lease-list" id="dashUpcoming"></div>
+    </div>
+
+    <!-- ---------------- LEASES ---------------- -->
+    <div id="view-leases" class="hidden">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Leases</div>
+          <div class="page-meta" id="leasesMeta"></div>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary btn-sm" id="leasesAddBtn">+ Add lease</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input class="input" id="searchBox" type="search" placeholder="Search property, landlord, store number, notes…">
+        <select class="input" id="filterStatus">
+          <option value="all">All statuses</option>
+          <option value="expired">Expired</option>
+          <option value="critical">Expiring ≤ 30 days</option>
+          <option value="warning">Expiring ≤ 90 days</option>
+          <option value="watch">Expiring ≤ 180 days</option>
+          <option value="ok">Beyond 180 days</option>
+          <option value="none">No expiration on file</option>
+        </select>
+        <select class="input" id="filterType">
+          <option value="all">All lease types</option>
+        </select>
+        <select class="input" id="sortBy">
+          <option value="expiry">Sort: soonest expiration</option>
+          <option value="expiry_desc">Sort: latest expiration</option>
+          <option value="name">Sort: property name</option>
+          <option value="rent">Sort: highest rent</option>
+          <option value="updated">Sort: recently updated</option>
+        </select>
+      </div>
+
+      <div class="lease-list" id="leaseList"></div>
+    </div>
+
+    <!-- ---------------- CALENDAR EXPORT ---------------- -->
+    <div id="view-calendar" class="hidden">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Calendar export</div>
+          <div class="page-meta">Download an .ics file · import into Outlook, Google Calendar or Apple Calendar</div>
+        </div>
+      </div>
+
+      <div class="row row-2" style="align-items:start">
+        <div class="sec">
+          <div class="sec-head"><div class="sec-title">What to include</div></div>
+          <div class="sec-body">
+            <label class="exp-opt on"><input type="radio" name="expScope" value="all" checked>
+              <div><b>Every reminder in the register</b><span>All future reminders plus each lease's expiration date.</span></div></label>
+            <label class="exp-opt"><input type="radio" name="expScope" value="due">
+              <div><b>Only what is already due</b><span>The reminders showing in the bell right now.</span></div></label>
+            <label class="exp-opt"><input type="radio" name="expScope" value="12mo">
+              <div><b>Next 12 months</b><span>Reminders and expirations falling inside the next year.</span></div></label>
+            <label class="exp-opt"><input type="radio" name="expScope" value="expiry">
+              <div><b>Expiration dates only</b><span>One all-day event per lease, no reminder events.</span></div></label>
+
+            <div class="field" style="margin-top:14px">
+              <label class="label" for="expLease">Limit to one lease (optional)</label>
+              <select class="input" id="expLease"><option value="">All leases</option></select>
+            </div>
+
+            <div class="field" style="margin-top:14px">
+              <label class="label"><input type="checkbox" id="expAlarm" checked style="accent-color:var(--accent);margin-right:7px">Add a 9:00 AM pop-up alarm to each event</label>
+              <div class="hint">Outlook shows this as a reminder on the appointment. Leave it off if you only want the dates on the calendar.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="sec-head"><div class="sec-title">Preview</div><div class="grp-count" id="expCount"></div></div>
+          <div class="sec-body">
+            <div class="prev" id="expPreview">—</div>
+            <button class="btn btn-primary btn-block" id="expDownload" style="margin-top:14px">⬇ Download .ics</button>
+            <div class="hint" style="margin-top:12px">
+              <b>Outlook (desktop):</b> File → Open &amp; Export → Import/Export → Import an iCalendar (.ics) file → choose the
+              downloaded file → <b>Import</b> (adds the events to your calendar) or <b>Open as New</b> (keeps them in a
+              separate calendar you can toggle).<br><br>
+              <b>Outlook on the web:</b> Calendar → Add calendar → Upload from file → pick the .ics → choose the calendar → Import.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---------------- PROPERTIES ---------------- -->
+    <div id="view-properties" class="hidden">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Properties</div>
+          <div class="page-meta" id="propMeta"></div>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost btn-sm" id="fieldsBtn">⚙ Lease fields</button>
+          <button class="btn btn-ghost btn-sm" id="propRefreshBtn">⟳ Refresh FindMi</button>
+          <button class="btn btn-primary btn-sm" id="propAddBtn">+ Add property</button>
+        </div>
+      </div>
+
+      <div class="grp-head">
+        <div class="grp-title">Added here</div><div class="grp-rule"></div>
+        <div class="grp-count" id="propCustomCount"></div>
+      </div>
+      <div class="prop-grid" id="propCustom"></div>
+
+      <div class="grp-head">
+        <div class="grp-title">From FindMi</div><div class="grp-rule"></div>
+        <div class="grp-count" id="propFindmiCount"></div>
+      </div>
+      <div class="toolbar" style="margin-bottom:12px">
+        <input class="input" id="propSearch" type="search" placeholder="Search FindMi locations…">
+      </div>
+      <div class="prop-grid" id="propFindmi"></div>
+    </div>
+
+    <div class="foot">LeaseMi v<span id="verLabel"></span> · Dossani Paradise Management</div>
+  </div>
+</div>
+
+<!-- ============================= NOTIFICATION PANEL ============================= -->
+<div class="notif-back" id="notifBack"></div>
+<aside class="notif-panel" id="notifPanel" aria-label="Lease reminders">
+  <div class="np-head">
+    <div class="np-title">Reminders</div>
+    <span class="src" id="notifCountLabel">0</span>
+    <button class="icon-btn" id="notifClose" title="Close">✕</button>
+  </div>
+  <div class="np-body" id="notifBody"></div>
+  <div class="np-foot">
+    <button class="btn btn-ghost btn-sm" id="notifShowDismissed">Show dismissed</button>
+    <button class="btn btn-primary btn-sm" id="notifExport" style="margin-left:auto">⬇ Export these</button>
+  </div>
+</aside>
+
+<!-- ============================= LEASE EDITOR ============================= -->
+<div class="backdrop" id="editBack">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title" id="editTitle">Add lease</div>
+      <button class="icon-btn" id="editClose">✕</button>
+    </div>
+    <div class="modal-body">
+
+      <div class="sec">
+        <div class="sec-head"><div class="sec-title">Property</div></div>
+        <div class="sec-body">
+          <div class="field">
+            <label class="label" for="fProperty">Location</label>
+            <select class="input" id="fProperty"></select>
+            <div class="hint">Store locations come straight from FindMi. Anything else — offices, land, storage,
+              billboards — is added under <b>Properties</b> and shows up in this list too.</div>
+          </div>
+          <div class="row row-2" style="margin-top:14px">
+            <div class="field">
+              <label class="label" for="fLabel">Lease label (optional)</label>
+              <input class="input" id="fLabel" type="text" placeholder="e.g. Ground lease, Pylon sign">
+            </div>
+            <div class="field">
+              <label class="label" for="fType">Lease type</label>
+              <select class="input" id="fType">
+                <option value="ground">Ground lease</option>
+                <option value="building">Building / premises</option>
+                <option value="sublease">Sublease</option>
+                <option value="equipment">Equipment</option>
+                <option value="billboard">Billboard / signage</option>
+                <option value="storage">Storage</option>
+                <option value="office">Office</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><div class="sec-title">Term</div></div>
+        <div class="sec-body">
+          <div class="row row-3">
+            <div class="field">
+              <label class="label" for="fStart">Commencement</label>
+              <input class="input" id="fStart" type="date">
+            </div>
+            <div class="field">
+              <label class="label" for="fEnd">Expiration</label>
+              <input class="input" id="fEnd" type="date">
+            </div>
+            <div class="field">
+              <label class="label" for="fNotice">Notice required (days)</label>
+              <input class="input" id="fNotice" type="number" min="0" step="1" placeholder="e.g. 180">
+            </div>
+          </div>
+          <div class="row row-2" style="margin-top:14px">
+            <div class="field">
+              <label class="label" for="fRent">Base rent</label>
+              <input class="input" id="fRent" type="number" min="0" step="0.01" placeholder="0.00">
+            </div>
+            <div class="field">
+              <label class="label" for="fFreq">Rent frequency</label>
+              <select class="input" id="fFreq">
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="annual">Annual</option>
+                <option value="other">Other / see notes</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:14px">
+            <label class="label" for="fRenewal">Renewal options</label>
+            <input class="input" id="fRenewal" type="text" placeholder="e.g. Two 5-year options remaining">
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><div class="sec-title">Landlord</div></div>
+        <div class="sec-body">
+          <div class="row row-2">
+            <div class="field">
+              <label class="label" for="fLandlord">Landlord / lessor</label>
+              <input class="input" id="fLandlord" type="text">
+            </div>
+            <div class="field">
+              <label class="label" for="fContact">Contact name</label>
+              <input class="input" id="fContact" type="text">
+            </div>
+          </div>
+          <div class="row row-2" style="margin-top:14px">
+            <div class="field">
+              <label class="label" for="fEmail">Email</label>
+              <input class="input" id="fEmail" type="email">
+            </div>
+            <div class="field">
+              <label class="label" for="fPhone">Phone</label>
+              <input class="input" id="fPhone" type="tel">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <div class="sec-title">Reminders before expiration</div>
+        </div>
+        <div class="sec-body">
+          <div id="remList"></div>
+          <div class="rem-add">
+            <div class="field">
+              <label class="label" for="remValue">How long</label>
+              <input class="input" id="remValue" type="number" min="1" step="1" value="6">
+            </div>
+            <div class="field" style="flex:0 0 130px">
+              <label class="label" for="remMode">Unit</label>
+              <select class="input" id="remMode">
+                <option value="months">Months</option>
+                <option value="weeks">Weeks</option>
+                <option value="days">Days</option>
+              </select>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="remAddBtn" style="margin-bottom:1px">+ Add reminder</button>
+          </div>
+          <div class="chips" id="remChips"></div>
+          <div class="hint" style="margin-top:10px">Each reminder pops up in the bell from its date onward, and becomes
+            an event in the calendar export.</div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <div class="sec-title">Lease documents</div>
+          <button class="btn btn-ghost btn-xs" id="docUploadBtn">⬆ Upload PDF</button>
+        </div>
+        <div class="sec-body">
+          <div id="docList"></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head">
+          <div class="sec-title">Additional details</div>
+          <button class="btn btn-ghost btn-xs" id="cfManageBtn">⚙ Manage fields</button>
+        </div>
+        <div class="sec-body">
+          <div id="cfList"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="fNotes">Notes</label>
+        <textarea class="input" id="fNotes" placeholder="Escalations, CAM, percentage rent, anything worth remembering at renewal…"></textarea>
+      </div>
+
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-danger btn-sm spread hidden" id="editDelete">Delete lease</button>
+      <button class="btn btn-ghost" id="editCancel">Cancel</button>
+      <button class="btn btn-primary" id="editSave">Save lease</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================= LEASE DETAIL ============================= -->
+<div class="backdrop" id="viewBack">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title" id="viewTitle"></div>
+      <button class="icon-btn" id="viewClose">✕</button>
+    </div>
+    <div class="modal-body" id="viewBody"></div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost btn-sm spread" id="viewExport">⬇ Export this lease</button>
+      <button class="btn btn-ghost" id="viewCloseBtn">Close</button>
+      <button class="btn btn-primary" id="viewEdit">Edit lease</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================= PROPERTY EDITOR ============================= -->
+<div class="backdrop" id="propBack">
+  <div class="modal narrow">
+    <div class="modal-head">
+      <div class="modal-title" id="propTitle">Add property</div>
+      <button class="icon-btn" id="propClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="hint">For anything that isn't a store in FindMi — a corporate office, a parcel of land, a storage unit,
+        a billboard easement. Store locations should stay in FindMi so both apps agree.</div>
+      <div class="field">
+        <label class="label" for="pName">Property name</label>
+        <input class="input" id="pName" type="text" placeholder="e.g. Corporate office — Suite 400">
+      </div>
+      <div class="field">
+        <label class="label" for="pAddr">Address</label>
+        <input class="input" id="pAddr" type="text" placeholder="Street, City, ST ZIP">
+      </div>
+      <div class="field">
+        <label class="label" for="pRef">Reference / unit number (optional)</label>
+        <input class="input" id="pRef" type="text">
+      </div>
+      <div class="field">
+        <label class="label" for="pNotes">Notes</label>
+        <textarea class="input" id="pNotes"></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-danger btn-sm spread hidden" id="propDelete">Delete</button>
+      <button class="btn btn-ghost" id="propCancel">Cancel</button>
+      <button class="btn btn-primary" id="propSave">Save property</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================= FIELD MANAGER ============================= -->
+<div class="backdrop" id="fieldBack">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">Manage lease fields</div>
+      <button class="icon-btn" id="fieldClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="hint">Add whatever else you track on a lease — parcel number, insurance certificate,
+        CAM cap, guarantor, anything. A field you add here appears on <b>every</b> lease from now on, including
+        ones already saved. None of them are ever required, and leaving one blank simply hides it on the
+        lease detail.</div>
+
+      <div class="sec">
+        <div class="sec-head"><div class="sec-title">Your fields</div><span class="grp-count" id="fdCount"></span></div>
+        <div class="sec-body"><div id="fdList"></div></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><div class="sec-title">Add a field</div></div>
+        <div class="sec-body">
+          <div class="row row-2">
+            <div class="field">
+              <label class="label" for="fdLabel">Field name</label>
+              <input class="input" id="fdLabel" type="text" placeholder="e.g. Parcel number">
+            </div>
+            <div class="field">
+              <label class="label" for="fdType">Kind of value</label>
+              <select class="input" id="fdType"></select>
+            </div>
+          </div>
+          <div class="field hidden" id="fdOptWrap" style="margin-top:14px">
+            <label class="label" for="fdOptions">Choices (one per line)</label>
+            <textarea class="input" id="fdOptions" placeholder="Triple net&#10;Gross&#10;Modified gross"></textarea>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="fdAddBtn" style="margin-top:14px">+ Add field</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="fieldCancel">Cancel</button>
+      <button class="btn btn-primary" id="fieldSave">Save fields</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="loader hidden" id="loader"><div class="spin"></div></div>
+<script>
+/* =========================================================================
+   LeaseMi — single-file lease register for Dossani Paradise Management.
+
+   Data flow
+     · Auth + lease data           Firebase (project leasemi-56f56)
+     · Lease PDFs                  Filestack (same app as the HR Portal)
+     · Store locations             FindMi / the alignment master, read-only
+     · Reminders                   computed in the browser from each lease's
+                                   expiration date and its reminder offsets
+     · Outlook / Google / Apple    RFC 5545 .ics file built here and downloaded
+
+   Nothing is scheduled server-side: a reminder "fires" when today is on or
+   past its date, and keeps showing until someone dismisses it. That means the
+   register is always correct no matter how long the tab was closed.
+   ========================================================================= */
+
+/* ------------------------------- helpers ------------------------------- */
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c => (
+  {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function pad(n){ return String(n).padStart(2,"0"); }
+function uid(p){ return (p||"id") + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function toast(msg, type){
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast " + (type || "ok") + " show";
+  clearTimeout(t._t);
+  t._t = setTimeout(() => { t.className = "toast " + (type || "ok"); }, 3000);
+}
+let _loaderTimer = null;
+function showLoader(on){
+  $("loader").classList.toggle("hidden", !on);
+  clearTimeout(_loaderTimer);
+  if (on) _loaderTimer = setTimeout(() => $("loader").classList.add("hidden"), 25000);
+}
+function money(n){
+  const v = Number(n);
+  if (!isFinite(v) || v === 0) return "";
+  return v.toLocaleString("en-US", { style:"currency", currency:"USD", maximumFractionDigits:2 });
+}
+
+/* ---- dates ----
+   Every date in the register is a plain "YYYY-MM-DD" string. Parsing at NOON
+   local time keeps a day from sliding either way across a DST boundary or a
+   UTC conversion, which is exactly the bug that makes a "3 months out"
+   reminder land a day early for half the year. */
+function parseDate(s){
+  if (!s) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s).trim());
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0, 0);
+  return isNaN(d) ? null : d;
+}
+function isoOf(d){ return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()); }
+function todayD(){ const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12, 0, 0, 0); }
+function daysBetween(a, b){ return Math.round((b - a) / 86400000); }
+function minusDays(d, n){ const t = new Date(d); t.setDate(t.getDate() - n); return t; }
+function minusMonths(d, n){
+  // Clamp to the last day of the target month so 31 Mar minus 1 month is
+  // 28/29 Feb rather than rolling forward into March again.
+  const t = new Date(d.getFullYear(), d.getMonth() - n, 1, 12, 0, 0, 0);
+  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  t.setDate(Math.min(d.getDate(), last));
+  return t;
+}
+function fmtDate(s){
+  const d = parseDate(s);
+  if (!d) return "—";
+  return d.toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" });
+}
+function fmtDateLong(d){
+  return d.toLocaleDateString("en-US", { weekday:"short", month:"long", day:"numeric", year:"numeric" });
+}
+function relDays(n){
+  if (n === 0) return "today";
+  if (n === 1) return "tomorrow";
+  if (n === -1) return "yesterday";
+  if (n > 0)  return "in " + n + " day" + (n === 1 ? "" : "s");
+  return Math.abs(n) + " days ago";
+}
+/* "1 year 3 months" style, for countdowns that would otherwise read "487 days". */
+function humanSpan(days){
+  const a = Math.abs(days);
+  if (a < 45) return a + " day" + (a === 1 ? "" : "s");
+  const months = Math.round(a / 30.44);
+  if (months < 18) return months + " month" + (months === 1 ? "" : "s");
+  const y = Math.floor(months / 12), m = months % 12;
+  return y + " yr" + (m ? " " + m + " mo" : "");
+}
+
+/* ---- lease status ---- */
+const STATUS = {
+  expired:  { label:"Expired",           color:"var(--s-expired)"  },
+  critical: { label:"30 days or less",   color:"var(--s-critical)" },
+  warning:  { label:"90 days or less",   color:"var(--s-warning)"  },
+  watch:    { label:"180 days or less",  color:"var(--s-watch)"    },
+  ok:       { label:"Active",            color:"var(--s-ok)"       },
+  none:     { label:"No expiration",     color:"var(--s-none)"     }
+};
+function statusOf(l){
+  const e = parseDate(l.expirationDate);
+  if (!e) return "none";
+  const d = daysBetween(todayD(), e);
+  if (d < 0)   return "expired";
+  if (d <= 30) return "critical";
+  if (d <= 90) return "warning";
+  if (d <= 180)return "watch";
+  return "ok";
+}
+function daysLeft(l){
+  const e = parseDate(l.expirationDate);
+  return e ? daysBetween(todayD(), e) : null;
+}
+
+const LEASE_TYPES = {
+  ground:"Ground lease", building:"Building / premises", sublease:"Sublease",
+  equipment:"Equipment", billboard:"Billboard / signage", storage:"Storage",
+  office:"Office", other:"Other"
+};
+const FREQ = { monthly:"per month", quarterly:"per quarter", annual:"per year", other:"" };
+
+/* ------------------------------- state ------------------------------- */
+let fbApp = null, fbAuth = null, fbDb = null, fbReady = false;
+let USER = null;
+let LEASES = {};        // id -> lease
+let PROPS  = {};        // id -> hand-added property
+let FINDMI = {};        // restaurantId -> store record from the alignment master
+let FINDMI_STATE = "idle";
+let VIEW = "dashboard";
+let SEARCH = "", F_STATUS = "all", F_TYPE = "all", SORT = "expiry";
+let PROP_SEARCH = "";
+let SHOW_DISMISSED = false;
+let FIELDS = [];        // custom field definitions from site/fields
+let unsubLeases = null, unsubProps = null, unsubFields = null;
+
+/* Custom field kinds. Everything is stored as a string so a blank value always
+   means "not filled in" — there is no third state to reason about. */
+const FIELD_TYPES = {
+  text:     "Short text",
+  textarea: "Long text",
+  number:   "Number",
+  money:    "Money ($)",
+  date:     "Date",
+  choice:   "Pick from a list",
+  yesno:    "Yes / no"
+};
+function normalizeFields(list){
+  return (Array.isArray(list) ? list : []).map((f, i) => ({
+    id:      f && f.id ? String(f.id) : ("f" + i),
+    label:   f && f.label ? String(f.label) : "Untitled field",
+    type:    f && FIELD_TYPES[f.type] ? f.type : "text",
+    options: Array.isArray(f && f.options) ? f.options.map(String).filter(Boolean) : []
+  })).filter(f => f.id);
+}
+function fieldValueText(f, v){
+  if (v === undefined || v === null || v === "") return "";
+  if (f.type === "money")  return money(v) || String(v);
+  if (f.type === "date")   return fmtDate(v);
+  return String(v);
+}
+
+const DEFAULT_REMINDERS = [
+  { id:"r6m", mode:"months", value:6 },
+  { id:"r3m", mode:"months", value:3 }
+];
+const REMINDER_PRESETS = [
+  { mode:"months", value:24 }, { mode:"months", value:18 }, { mode:"months", value:12 },
+  { mode:"months", value:9 },  { mode:"months", value:6 },  { mode:"months", value:3 },
+  { mode:"months", value:2 },  { mode:"months", value:1 },
+  { mode:"days",   value:90 }, { mode:"days", value:60 }, { mode:"days", value:30 },
+  { mode:"days",   value:14 }, { mode:"days", value:7 }
+];
+function remLabel(r){
+  const n = Number(r.value) || 0;
+  const unit = r.mode === "months" ? "month" : r.mode === "weeks" ? "week" : "day";
+  return n + " " + unit + (n === 1 ? "" : "s") + " before";
+}
+function remShort(r){
+  const n = Number(r.value) || 0;
+  return n + (r.mode === "months" ? " mo" : r.mode === "weeks" ? " wk" : " d");
+}
+function remDate(expDate, r){
+  const n = Number(r.value) || 0;
+  if (!expDate || n <= 0) return null;
+  if (r.mode === "months") return minusMonths(expDate, n);
+  if (r.mode === "weeks")  return minusDays(expDate, n * 7);
+  return minusDays(expDate, n);
+}
+
+/* --------------------------- property registry ---------------------------
+   One flat list the whole app talks to, whatever the source. The key is what
+   a lease stores; name/address are snapshotted onto the lease as well so the
+   register still reads correctly if FindMi is unreachable. */
+function findmiList(){
+  return Object.keys(FINDMI).map(id => {
+    const r = FINDMI[id] || {};
+    const num = (r.storeNumber || "").toString().trim();
+    const nm  = (r.storeName || "Unnamed store").trim();
+    // Some FindMi store names already carry the number ("Burger King #1234").
+    // Prefixing it again reads as a typo, so only prefix when it isn't there.
+    const hasNum = num && new RegExp("(^|[^0-9])#?" + num + "([^0-9]|$)").test(nm);
+    return {
+      key: "findmi:" + id,
+      source: "findmi",
+      id,
+      storeNumber: num,
+      name: (num && !hasNum ? "#" + num + " · " : "") + nm,
+      rawName: nm,
+      address: (r.address || "").trim(),
+      entity: (r.entity || "").trim(),
+      manager: (r.storeManager || "").trim(),
+      lat: r.latitude, lng: r.longitude
+    };
+  }).sort((a, b) => {
+    const na = parseInt(a.storeNumber, 10), nb = parseInt(b.storeNumber, 10);
+    if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb;
+    return a.name.localeCompare(b.name);
+  });
+}
+function customList(){
+  return Object.keys(PROPS).map(id => {
+    const p = PROPS[id] || {};
+    return {
+      key: "custom:" + id, source:"custom", id,
+      storeNumber: (p.ref || "").trim(),
+      name: p.name || "Untitled property",
+      rawName: p.name || "Untitled property",
+      address: (p.address || "").trim(),
+      entity: "", manager: "", notes: p.notes || ""
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+function allProperties(){ return customList().concat(findmiList()); }
+function propByKey(k){
+  if (!k) return null;
+  return allProperties().find(p => p.key === k) || null;
+}
+/* What the lease should display. Live registry first, snapshot as the fallback. */
+function leaseProperty(l){
+  const live = propByKey(l.propertyKey);
+  if (live) return live;
+  return {
+    key: l.propertyKey || "", source: (l.propertyKey || "").split(":")[0] || "custom",
+    name: l.propertyName || "Unknown property", rawName: l.propertyName || "Unknown property",
+    address: l.propertyAddress || "", storeNumber: l.storeNumber || "", entity:"", manager:""
+  };
+}
+function leaseTitle(l){
+  const p = leaseProperty(l);
+  return p.name + (l.label ? " — " + l.label : "");
+}
+
+/* ------------------------------- alerts -------------------------------
+   An alert is one reminder on one lease, resolved against today. Everything
+   the bell, the banner and the .ics export show comes out of here. */
+function alertsFor(l){
+  const exp = parseDate(l.expirationDate);
+  if (!exp) return [];
+  const t = todayD();
+  const expDays = daysBetween(t, exp);
+  const acks = l.acks || {};
+  const out = [];
+
+  (l.reminders || []).forEach(r => {
+    const due = remDate(exp, r);
+    if (!due) return;
+    out.push({
+      key: l.id + "|" + r.id, leaseId: l.id, lease: l, rem: r, kind: "reminder",
+      due, dueISO: isoOf(due), dueDays: daysBetween(t, due), expDays,
+      fired: daysBetween(t, due) <= 0,
+      acked: !!acks[r.id], ackId: r.id,
+      title: remLabel(r).replace(" before", "") + " to expiration"
+    });
+  });
+
+  // The expiration itself always earns an alert inside 30 days, even on a
+  // lease nobody set reminders on.
+  const due = minusDays(exp, 30);
+  out.push({
+    key: l.id + "|__expiry", leaseId: l.id, lease: l, rem: { id:"__expiry", mode:"days", value:30 },
+    kind: "expiry", due, dueISO: isoOf(due), dueDays: daysBetween(t, due), expDays,
+    fired: expDays <= 30, acked: !!acks.__expiry, ackId: "__expiry",
+    title: expDays < 0 ? "Lease has expired" : "Lease expires " + relDays(expDays)
+  });
+
+  return out;
+}
+function allAlerts(){
+  const out = [];
+  Object.values(LEASES).forEach(l => out.push(...alertsFor(l)));
+  return out;
+}
+function liveAlerts(){
+  return allAlerts().filter(a => a.fired && !a.acked)
+    .sort((a, b) => a.expDays - b.expDays || a.dueDays - b.dueDays);
+}
+function dismissedAlerts(){
+  return allAlerts().filter(a => a.fired && a.acked)
+    .sort((a, b) => a.expDays - b.expDays);
+}
+function alertColor(a){
+  if (a.expDays < 0)  return "var(--s-expired)";
+  if (a.expDays <= 30) return "var(--s-critical)";
+  if (a.expDays <= 90) return "var(--s-warning)";
+  return "var(--s-watch)";
+}
+
+/* ------------------------------- Firebase ------------------------------- */
+function initFirebase(){
+  if (typeof firebase === "undefined") {
+    console.error("Firebase SDK failed to load.");
+    return false;
+  }
+  try {
+    fbApp  = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
+    fbAuth = firebase.auth();
+    fbDb   = firebase.firestore();
+    fbReady = true;
+    return true;
+  } catch (e) {
+    console.error("Firebase init failed:", e);
+    return false;
+  }
+}
+
+const AUTH_ERRORS = {
+  "auth/invalid-credential":     "Incorrect email or password.",
+  "auth/wrong-password":         "Incorrect email or password.",
+  "auth/user-not-found":         "No account exists for that email yet.",
+  "auth/invalid-email":          "That doesn't look like a valid email address.",
+  "auth/user-disabled":          "That account has been disabled.",
+  "auth/too-many-requests":      "Too many attempts. Wait a minute and try again.",
+  "auth/network-request-failed": "Network error — check your connection.",
+  "auth/operation-not-allowed":  "Email/Password sign-in isn't switched on in Firebase yet."
+};
+
+async function attemptLogin(){
+  const email = $("loginEmail").value.trim().toLowerCase();
+  const pass  = $("loginPass").value;
+  const err   = $("loginErr");
+  const btn   = $("loginBtn");
+  const fail  = m => { err.textContent = m; err.classList.remove("hidden"); };
+
+  err.classList.add("hidden");
+  if (!email || !pass) return fail("Enter your email and password.");
+  if (!fbReady)        return fail("Can't reach Firebase. Check your connection and reload.");
+
+  btn.disabled = true; btn.textContent = "Signing in…";
+  try {
+    await fbAuth.signInWithEmailAndPassword(email, pass);
+  } catch (e) {
+    fail(AUTH_ERRORS[e.code] || ("Sign-in failed: " + (e.message || e.code)));
+  } finally {
+    btn.disabled = false; btn.textContent = "Sign in";
+  }
+}
+
+async function sendReset(){
+  const email = $("loginEmail").value.trim().toLowerCase();
+  const err = $("loginErr");
+  if (!email) { err.textContent = "Type your email above first, then tap Forgot password."; err.classList.remove("hidden"); return; }
+  try {
+    await fbAuth.sendPasswordResetEmail(email);
+    err.classList.add("hidden");
+    toast("Reset link sent to " + email);
+  } catch (e) {
+    err.textContent = AUTH_ERRORS[e.code] || ("Couldn't send the reset email: " + (e.message || e.code));
+    err.classList.remove("hidden");
+  }
+}
+
+/* Live subscriptions. Anyone else's save lands on this screen without a
+   refresh, which matters when two people are working the renewal list. */
+function watchData(){
+  if (unsubLeases) unsubLeases();
+  if (unsubProps)  unsubProps();
+  if (unsubFields) unsubFields();
+
+  unsubFields = fbDb.collection(SITE_COL).doc(FIELDS_DOC).onSnapshot(snap => {
+    const d = (snap.exists && snap.data()) || {};
+    FIELDS = normalizeFields(d.fields);
+    renderAll();
+    if (DRAFT) renderDraftCustom();
+  }, err => console.error("Field list read failed:", err));
+
+  unsubLeases = fbDb.collection(LEASES_COL).onSnapshot(snap => {
+    const next = {};
+    snap.forEach(d => { next[d.id] = normalizeLease(d.id, d.data()); });
+    LEASES = next;
+    renderAll();
+    maybeDesktopNotify();
+  }, err => {
+    console.error("Lease read failed:", err);
+    toast("Couldn't read leases — check the Firestore rules", "err");
+  });
+
+  unsubProps = fbDb.collection(PROPS_COL).onSnapshot(snap => {
+    const next = {};
+    snap.forEach(d => { next[d.id] = d.data() || {}; });
+    PROPS = next;
+    renderAll();
+  }, err => console.error("Property read failed:", err));
+}
+
+/* Never trust a stored document to have the shape the UI expects — one bad
+   record shouldn't take the whole register down. */
+function normalizeLease(id, d){
+  d = d || {};
+  const rems = Array.isArray(d.reminders) ? d.reminders : [];
+  return {
+    id,
+    propertyKey:     d.propertyKey || "",
+    propertyName:    d.propertyName || "",
+    propertyAddress: d.propertyAddress || "",
+    storeNumber:     d.storeNumber || "",
+    label:           d.label || "",
+    leaseType:       LEASE_TYPES[d.leaseType] ? d.leaseType : "other",
+    commencementDate: d.commencementDate || "",
+    expirationDate:   d.expirationDate || "",
+    noticeDays:      d.noticeDays === 0 || d.noticeDays ? Number(d.noticeDays) : "",
+    baseRent:        d.baseRent === 0 || d.baseRent ? Number(d.baseRent) : "",
+    rentFrequency:   FREQ[d.rentFrequency] !== undefined ? d.rentFrequency : "monthly",
+    renewalOptions:  d.renewalOptions || "",
+    landlord:        d.landlord || "",
+    contactName:     d.contactName || "",
+    contactEmail:    d.contactEmail || "",
+    contactPhone:    d.contactPhone || "",
+    notes:           d.notes || "",
+    documents: (Array.isArray(d.documents) ? d.documents : []).map(f => ({
+      name: f.name || f.filename || "Document",
+      url: f.url || "", filename: f.filename || "",
+      size: Number(f.size) || 0, mimetype: f.mimetype || "",
+      uploadedAt: Number(f.uploadedAt) || 0, uploadedBy: f.uploadedBy || ""
+    })).filter(f => f.url),
+    reminders: rems.map((r, i) => ({
+      id: r.id || ("r" + i),
+      mode: (r.mode === "days" || r.mode === "weeks") ? r.mode : "months",
+      value: Math.max(1, Number(r.value) || 1)
+    })),
+    custom: (d.custom && typeof d.custom === "object") ? d.custom : {},
+    acks: (d.acks && typeof d.acks === "object") ? d.acks : {},
+    updatedAt: d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : (Number(d.updatedAtMs) || 0),
+    updatedBy: d.updatedBy || ""
+  };
+}
+
+async function saveLease(lease){
+  if (!fbReady || !fbAuth.currentUser) throw new Error("You're signed out. Sign in again.");
+  const id = lease.id || fbDb.collection(LEASES_COL).doc().id;
+  const payload = {
+    propertyKey: lease.propertyKey, propertyName: lease.propertyName,
+    propertyAddress: lease.propertyAddress, storeNumber: lease.storeNumber,
+    label: lease.label, leaseType: lease.leaseType,
+    commencementDate: lease.commencementDate, expirationDate: lease.expirationDate,
+    noticeDays: lease.noticeDays === "" ? null : Number(lease.noticeDays),
+    baseRent: lease.baseRent === "" ? null : Number(lease.baseRent),
+    rentFrequency: lease.rentFrequency, renewalOptions: lease.renewalOptions,
+    landlord: lease.landlord, contactName: lease.contactName,
+    contactEmail: lease.contactEmail, contactPhone: lease.contactPhone,
+    notes: lease.notes, documents: lease.documents || [],
+    reminders: lease.reminders || [], acks: lease.acks || {},
+    custom: lease.custom || {},
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAtMs: Date.now(),
+    updatedBy: fbAuth.currentUser.email || ""
+  };
+  await fbDb.collection(LEASES_COL).doc(id).set(payload, { merge: true });
+  return id;
+}
+async function deleteLease(id){
+  await fbDb.collection(LEASES_COL).doc(id).delete();
+}
+async function setAck(leaseId, remId, on){
+  const path = "acks." + remId;
+  const patch = {};
+  patch[path] = on
+    ? { at: Date.now(), by: (fbAuth.currentUser && fbAuth.currentUser.email) || "" }
+    : firebase.firestore.FieldValue.delete();
+  await fbDb.collection(LEASES_COL).doc(leaseId).update(patch);
+}
+async function saveFields(list){
+  if (!fbReady || !fbAuth.currentUser) throw new Error("You're signed out. Sign in again.");
+  await fbDb.collection(SITE_COL).doc(FIELDS_DOC).set({
+    fields: list,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedBy: fbAuth.currentUser.email || ""
+  }, { merge: true });
+}
+async function saveProperty(p){
+  const id = p.id || fbDb.collection(PROPS_COL).doc().id;
+  await fbDb.collection(PROPS_COL).doc(id).set({
+    name: p.name, address: p.address, ref: p.ref, notes: p.notes,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedBy: (fbAuth.currentUser && fbAuth.currentUser.email) || ""
+  }, { merge: true });
+  return id;
+}
+
+/* ------------------------------- FindMi -------------------------------
+   Read-only GET against the alignment master — the same endpoint FixMi uses.
+   A failure is never fatal: the last good copy is cached in this browser and
+   every lease carries a snapshot of its property name, so the register still
+   reads correctly offline. */
+const FINDMI_CACHE_KEY = "leasemi_findmi_cache_v1";
+
+async function loadFindMi(showToast){
+  FINDMI_STATE = "loading";
+  renderFindmiState();
+  try {
+    const bust = (FINDMI_API.includes("?") ? "&" : "?") + "_=" + Date.now();
+    const res = await fetch(FINDMI_API + bust, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    FINDMI = data.restaurants || {};
+    FINDMI_STATE = "live";
+    try { localStorage.setItem(FINDMI_CACHE_KEY, JSON.stringify({ at: Date.now(), restaurants: FINDMI })); } catch (e) {}
+    if (showToast) toast(Object.keys(FINDMI).length + " locations loaded from FindMi");
+  } catch (e) {
+    console.warn("[FindMi] read failed:", e && e.message);
+    FINDMI_STATE = "offline";
+    try {
+      const c = JSON.parse(localStorage.getItem(FINDMI_CACHE_KEY) || "null");
+      if (c && c.restaurants) { FINDMI = c.restaurants; FINDMI_STATE = "cached"; }
+    } catch (e2) {}
+    if (showToast) toast("Couldn't reach FindMi — using the last saved copy", "err");
+  }
+  renderFindmiState();
+  renderAll();
+}
+function renderFindmiState(){
+  const n = Object.keys(FINDMI).length;
+  const el = $("propMeta");
+  if (!el) return;
+  const map = {
+    loading: ["Contacting FindMi…", ""],
+    live:    [n + " locations · live from FindMi", "live"],
+    cached:  [n + " locations · last saved copy, FindMi unreachable", "off"],
+    offline: ["FindMi unreachable and nothing cached", "off"],
+    idle:    ["", ""]
+  };
+  const [txt] = map[FINDMI_STATE] || map.idle;
+  el.textContent = txt;
+}
+
+/* ------------------------------ rendering ------------------------------ */
+function renderAll(){
+  renderDashboard();
+  renderLeases();
+  renderNotifications();
+  renderProperties();
+  renderBell();
+  renderExport();
+  fillPropertySelects();
+}
+
+function setView(v){
+  VIEW = v;
+  ["dashboard","leases","calendar","properties"].forEach(k => {
+    $("view-" + k).classList.toggle("hidden", k !== v);
+  });
+  document.querySelectorAll(".navtab").forEach(b => b.classList.toggle("on", b.dataset.view === v));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function pill(status){
+  const s = STATUS[status];
+  return '<span class="pill" style="color:' + s.color + ';background:color-mix(in srgb,' + s.color +
+    ' 12%, transparent)"><span class="dot"></span>' + esc(s.label) + '</span>';
+}
+
+/* ---- one lease row, shared by the dashboard and the lease list ---- */
+function leaseCard(l){
+  const p  = leaseProperty(l);
+  const st = statusOf(l);
+  const c  = STATUS[st].color;
+  const d  = daysLeft(l);
+  const docs = (l.documents || []).length;
+  const rems = (l.reminders || []).length;
+  const live = alertsFor(l).filter(a => a.fired && !a.acked).length;
+
+  const right = d === null
+    ? '<div class="lc-days" style="font-size:15px">—</div><div class="lc-days-l">No end date</div>'
+    : '<div class="lc-days">' + (d < 0 ? "−" : "") + Math.abs(d) + '</div>' +
+      '<div class="lc-days-l">' + (d < 0 ? "days overdue" : "days left") + '</div>' +
+      '<div class="lc-exp">' + esc(fmtDate(l.expirationDate)) + '</div>';
+
+  const tags = [];
+  tags.push('<span class="tag">' + esc(LEASE_TYPES[l.leaseType] || "Other") + '</span>');
+  if (p.source === "custom") tags.push('<span class="tag custom">Added here</span>');
+  if (docs) tags.push('<span class="tag docs">📄 ' + docs + '</span>');
+  if (rems) tags.push('<span class="tag rem">🔔 ' + rems + '</span>');
+  if (live) tags.push('<span class="tag" style="color:' + c + ';background:color-mix(in srgb,' + c +
+    ' 12%,transparent)"><span class="dot"></span>' + live + ' due</span>');
+
+  return '<div class="lease-card" style="--lc:' + c + '" data-lease="' + esc(l.id) + '">' +
+      '<div class="lc-main">' +
+        '<div class="lc-title">' + esc(leaseTitle(l)) + '</div>' +
+        '<div class="lc-sub">' + esc([p.address, l.landlord].filter(Boolean).join(" · ") || "No address on file") + '</div>' +
+        '<div class="lc-tags">' + tags.join("") + '</div>' +
+      '</div>' +
+      '<div class="lc-right">' + right + '</div>' +
+    '</div>';
+}
+
+/* ---------------------------- dashboard ---------------------------- */
+function renderDashboard(){
+  const all = Object.values(LEASES);
+  const counts = { expired:0, critical:0, warning:0, watch:0, ok:0, none:0 };
+  all.forEach(l => counts[statusOf(l)]++);
+  const live = liveAlerts();
+
+  $("dashMeta").textContent = all.length + " lease" + (all.length === 1 ? "" : "s") + " on file · " +
+    allProperties().length + " properties available";
+  $("verLabel").textContent = APP_VERSION;
+
+  const tiles = [
+    { n: all.length,                       l: "Leases tracked",  c: "var(--accent)",     f: "all" },
+    { n: counts.expired,                   l: "Expired",         c: "var(--s-expired)",  f: "expired" },
+    { n: counts.critical,                  l: "≤ 30 days",       c: "var(--s-critical)", f: "critical" },
+    { n: counts.warning,                   l: "≤ 90 days",       c: "var(--s-warning)",  f: "warning" },
+    { n: live.length,                      l: "Reminders due",   c: "var(--violet)",     f: "__bell" }
+  ];
+  $("dashTiles").innerHTML = tiles.map(t =>
+    '<button class="tile" style="--tc:' + t.c + '" data-filter="' + t.f + '">' +
+      '<div class="tile-n" style="color:' + t.c + '">' + t.n + '</div>' +
+      '<div class="tile-l">' + esc(t.l) + '</div></button>').join("");
+
+  // Banner — the FixMi cross-app notice, pointed at our own reminders.
+  const bn = $("dashBanner");
+  if (!live.length) {
+    bn.innerHTML = all.length
+      ? '<div class="alert-note calm"><div class="an-ic">✅</div><div class="an-t">' +
+        '<b>Nothing needs attention today.</b>' +
+        '<div class="an-sub">The next reminder fires ' + esc(nextReminderText()) + '.</div></div></div>'
+      : '';
+  } else {
+    const worst = live[0];
+    const more  = live.length - 1;
+    bn.innerHTML = '<div class="alert-note"><div class="an-ic">🔔</div><div class="an-t">' +
+      '<b>' + live.length + ' lease reminder' + (live.length === 1 ? "" : "s") + ' need attention.</b>' +
+      '<div class="an-sub">Soonest: <b>' + esc(leaseTitle(worst.lease)) + '</b> — ' +
+        esc(worst.expDays < 0 ? "expired " + Math.abs(worst.expDays) + " days ago"
+                              : "expires in " + worst.expDays + " days (" + fmtDate(worst.lease.expirationDate) + ")") +
+        (more > 0 ? ' · and ' + more + ' more' : '') + '</div>' +
+      '<div class="an-actions">' +
+        '<button class="btn btn-primary btn-sm" data-act="open-bell">Review reminders</button>' +
+        '<button class="btn btn-ghost btn-sm" data-act="export-due">⬇ Add to Outlook</button>' +
+        (desktopNotifyState() === "default"
+          ? '<button class="btn btn-ghost btn-sm" data-act="ask-notify">Enable desktop pop-ups</button>' : '') +
+      '</div></div></div>';
+  }
+
+  // Next twelve months, grouped by quarter.
+  const t = todayD();
+  const horizon = new Date(t.getFullYear() + 1, t.getMonth(), t.getDate(), 12);
+  const soon = all.filter(l => {
+    const e = parseDate(l.expirationDate);
+    return e && e <= horizon;
+  }).sort((a, b) => (parseDate(a.expirationDate) - parseDate(b.expirationDate)));
+
+  $("dashUpcomingCount").textContent = soon.length + " lease" + (soon.length === 1 ? "" : "s");
+  $("dashUpcoming").innerHTML = soon.length
+    ? soon.map(leaseCard).join("")
+    : '<div class="empty"><div class="big">📅</div><h3>Nothing expiring in the next year</h3>' +
+      '<div>' + (all.length ? "Every lease on file runs past " + esc(fmtDate(isoOf(horizon))) + "."
+                            : "Add your first lease to get started.") + '</div></div>';
+}
+
+function nextReminderText(){
+  const future = allAlerts().filter(a => !a.fired).sort((a, b) => a.dueDays - b.dueDays)[0];
+  if (!future) return "— no reminders set yet";
+  return "on " + fmtDate(future.dueISO) + " for " + leaseTitle(future.lease);
+}
+
+/* ------------------------------ lease list ------------------------------ */
+function matches(l, q){
+  if (!q) return true;
+  const p = leaseProperty(l);
+  const hay = [p.name, p.address, p.storeNumber, l.label, l.landlord, l.contactName,
+    l.contactEmail, l.notes, l.renewalOptions, LEASE_TYPES[l.leaseType]]
+    .concat(FIELDS.map(f => fieldValueText(f, (l.custom || {})[f.id])))
+    .filter(Boolean).join(" ").toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+function renderLeases(){
+  const all = Object.values(LEASES);
+
+  // Keep the type filter in step with what's actually on file.
+  const sel = $("filterType");
+  const used = [...new Set(all.map(l => l.leaseType))];
+  const want = '<option value="all">All lease types</option>' +
+    used.sort().map(k => '<option value="' + k + '">' + esc(LEASE_TYPES[k] || k) + '</option>').join("");
+  if (sel.innerHTML !== want) { const v = sel.value; sel.innerHTML = want; sel.value = used.includes(v) || v === "all" ? v : "all"; }
+
+  let rows = all.filter(l => matches(l, SEARCH))
+    .filter(l => F_STATUS === "all" || statusOf(l) === F_STATUS)
+    .filter(l => F_TYPE === "all" || l.leaseType === F_TYPE);
+
+  const big = 99999999;
+  rows.sort((a, b) => {
+    const ea = parseDate(a.expirationDate), eb = parseDate(b.expirationDate);
+    if (SORT === "expiry")      return (ea ? ea.getTime() : big) - (eb ? eb.getTime() : big);
+    if (SORT === "expiry_desc") return (eb ? eb.getTime() : -big) - (ea ? ea.getTime() : -big);
+    if (SORT === "name")        return leaseTitle(a).localeCompare(leaseTitle(b));
+    if (SORT === "rent")        return (Number(b.baseRent) || 0) - (Number(a.baseRent) || 0);
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+
+  $("leasesMeta").textContent = rows.length + " of " + all.length + " leases" +
+    (SEARCH || F_STATUS !== "all" || F_TYPE !== "all" ? " (filtered)" : "");
+
+  $("leaseList").innerHTML = rows.length
+    ? rows.map(leaseCard).join("")
+    : '<div class="empty"><div class="big">' + (all.length ? "🔍" : "🗂️") + '</div>' +
+      '<h3>' + (all.length ? "No leases match those filters" : "No leases yet") + '</h3>' +
+      '<div>' + (all.length ? "Clear the search or widen the filters."
+                            : "Hit <b>Add lease</b>, pick a location from FindMi and upload the PDF.") + '</div></div>';
+}
+
+/* --------------------------- notification panel --------------------------- */
+function renderBell(){
+  const n = liveAlerts().length;
+  const b = $("bellBadge");
+  b.textContent = n > 99 ? "99+" : n;
+  b.classList.toggle("hidden", n === 0);
+  $("notifCountLabel").textContent = n + " due";
+  $("notifCountLabel").className = "src " + (n ? "off" : "live");
+}
+function notifRow(a, dismissed){
+  const c = alertColor(a);
+  const l = a.lease;
+  const when = a.expDays < 0 ? "Expired" : a.expDays + "d left";
+  const sub = [
+    a.kind === "expiry" ? "Expiration alert" : "Reminder set for " + remLabel(a.rem),
+    "Fired " + fmtDate(a.dueISO),
+    "Expires " + fmtDate(l.expirationDate)
+  ].join(" · ");
+
+  return '<div class="notif" style="--nc:' + c + '">' +
+    '<div class="notif-top">' +
+      '<div class="notif-name">' + esc(leaseTitle(l)) + '</div>' +
+      '<div class="notif-when">' + esc(when) + '</div>' +
+    '</div>' +
+    '<div class="notif-sub"><b>' + esc(a.title) + '</b><br>' + esc(sub) +
+      (l.landlord ? '<br>Landlord: ' + esc(l.landlord) : '') + '</div>' +
+    '<div class="notif-acts">' +
+      '<button class="btn btn-ghost btn-xs" data-open-lease="' + esc(l.id) + '">Open lease</button>' +
+      '<button class="btn btn-ghost btn-xs" data-ics-lease="' + esc(l.id) + '">⬇ Calendar</button>' +
+      (dismissed
+        ? '<button class="btn btn-ghost btn-xs" data-unack="' + esc(l.id) + '|' + esc(a.ackId) + '">Restore</button>'
+        : '<button class="btn btn-ghost btn-xs" data-ack="' + esc(l.id) + '|' + esc(a.ackId) + '">Dismiss</button>') +
+    '</div></div>';
+}
+function renderNotifications(){
+  const live = liveAlerts();
+  const dead = dismissedAlerts();
+  const body = $("notifBody");
+
+  let html = "";
+  if (live.length) {
+    html += live.map(a => notifRow(a, false)).join("");
+  } else {
+    html += '<div class="np-empty"><div class="big">🎉</div><div><b>All clear.</b><br>' +
+      esc("Next reminder " + nextReminderText()) + '</div></div>';
+  }
+  if (SHOW_DISMISSED && dead.length) {
+    html += '<div class="grp-head"><div class="grp-title">Dismissed</div><div class="grp-rule"></div>' +
+      '<div class="grp-count">' + dead.length + '</div></div>' +
+      dead.map(a => notifRow(a, true)).join("");
+  }
+  body.innerHTML = html;
+  $("notifShowDismissed").textContent = (SHOW_DISMISSED ? "Hide" : "Show") + " dismissed (" + dead.length + ")";
+}
+function openNotif(on){
+  $("notifPanel").classList.toggle("on", on);
+  $("notifBack").classList.toggle("on", on);
+}
+
+/* ------------------------------ properties ------------------------------ */
+function renderProperties(){
+  renderFindmiState();
+  const custom = customList();
+  const usage = {};
+  Object.values(LEASES).forEach(l => { usage[l.propertyKey] = (usage[l.propertyKey] || 0) + 1; });
+
+  $("propCustomCount").textContent = custom.length + " propert" + (custom.length === 1 ? "y" : "ies");
+  $("propCustom").innerHTML = custom.length
+    ? custom.map(p =>
+      '<div class="prop-card"><div class="prop-name">' + esc(p.name) + '</div>' +
+      '<div class="prop-addr">' + esc(p.address || "No address on file") + '</div>' +
+      '<div class="prop-foot">' +
+        '<span class="tag">' + (usage[p.key] || 0) + ' lease' + ((usage[p.key] || 0) === 1 ? "" : "s") + '</span>' +
+        (p.storeNumber ? '<span class="tag">Ref ' + esc(p.storeNumber) + '</span>' : '') +
+        '<button class="btn btn-ghost btn-xs" style="margin-left:auto" data-edit-prop="' + esc(p.id) + '">Edit</button>' +
+      '</div></div>').join("")
+    : '<div class="empty" style="grid-column:1/-1;padding:34px"><div>Nothing added here yet — everything is coming from FindMi.</div></div>';
+
+  const q = PROP_SEARCH.toLowerCase();
+  const stores = findmiList().filter(p => !q ||
+    (p.name + " " + p.address + " " + p.entity + " " + p.manager).toLowerCase().includes(q));
+  $("propFindmiCount").textContent = stores.length + " of " + findmiList().length;
+  $("propFindmi").innerHTML = stores.length
+    ? stores.slice(0, 400).map(p =>
+      '<div class="prop-card"><div class="prop-name">' + esc(p.name) + '</div>' +
+      '<div class="prop-addr">' + esc(p.address || "No address on file") + '</div>' +
+      '<div class="prop-foot">' +
+        '<span class="tag">' + (usage[p.key] || 0) + ' lease' + ((usage[p.key] || 0) === 1 ? "" : "s") + '</span>' +
+        (p.entity ? '<span class="tag">' + esc(p.entity) + '</span>' : '') +
+        '<button class="btn btn-ghost btn-xs" style="margin-left:auto" data-new-lease-for="' + esc(p.key) + '">+ Lease</button>' +
+      '</div></div>').join("")
+    : '<div class="empty" style="grid-column:1/-1;padding:34px"><div>' +
+      (FINDMI_STATE === "offline" ? "FindMi is unreachable right now." : "No locations match that search.") + '</div></div>';
+}
+
+/* Property <select>s: the lease editor and the export scope picker. */
+function fillPropertySelects(){
+  const sel = $("fProperty");
+  if (sel) {
+    const cur = sel.value;
+    const custom = customList(), stores = findmiList();
+    let html = '<option value="">— choose a property —</option>';
+    if (custom.length) html += '<optgroup label="Added here">' +
+      custom.map(p => '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.address ? " — " + esc(p.address) : "") + '</option>').join("") + '</optgroup>';
+    html += '<optgroup label="FindMi locations">' +
+      stores.map(p => '<option value="' + esc(p.key) + '">' + esc(p.name) + (p.address ? " — " + esc(p.address) : "") + '</option>').join("") + '</optgroup>';
+    if (sel.innerHTML !== html) { sel.innerHTML = html; if (cur) sel.value = cur; }
+  }
+  const ex = $("expLease");
+  if (ex) {
+    const cur = ex.value;
+    const rows = Object.values(LEASES).sort((a, b) => leaseTitle(a).localeCompare(leaseTitle(b)));
+    const html = '<option value="">All leases</option>' +
+      rows.map(l => '<option value="' + esc(l.id) + '">' + esc(leaseTitle(l)) + '</option>').join("");
+    if (ex.innerHTML !== html) { ex.innerHTML = html; ex.value = cur; }
+  }
+}
+
+/* ============================== LEASE EDITOR ============================== */
+let DRAFT = null;   // the lease currently open in the editor
+
+function blankLease(propertyKey){
+  return {
+    id: "", propertyKey: propertyKey || "", propertyName: "", propertyAddress: "", storeNumber: "",
+    label: "", leaseType: "building", commencementDate: "", expirationDate: "",
+    noticeDays: "", baseRent: "", rentFrequency: "monthly", renewalOptions: "",
+    landlord: "", contactName: "", contactEmail: "", contactPhone: "", notes: "",
+    documents: [], reminders: DEFAULT_REMINDERS.map(r => ({ ...r, id: uid("r") })), acks: {},
+    custom: {}
+  };
+}
+
+function openEditor(lease){
+  DRAFT = JSON.parse(JSON.stringify(lease));
+  $("editTitle").textContent = DRAFT.id ? "Edit lease" : "Add lease";
+  $("editDelete").classList.toggle("hidden", !DRAFT.id);
+
+  fillPropertySelects();
+  $("fProperty").value = DRAFT.propertyKey || "";
+  $("fLabel").value    = DRAFT.label;
+  $("fType").value     = DRAFT.leaseType;
+  $("fStart").value    = DRAFT.commencementDate;
+  $("fEnd").value      = DRAFT.expirationDate;
+  $("fNotice").value   = DRAFT.noticeDays;
+  $("fRent").value     = DRAFT.baseRent;
+  $("fFreq").value     = DRAFT.rentFrequency;
+  $("fRenewal").value  = DRAFT.renewalOptions;
+  $("fLandlord").value = DRAFT.landlord;
+  $("fContact").value  = DRAFT.contactName;
+  $("fEmail").value    = DRAFT.contactEmail;
+  $("fPhone").value    = DRAFT.contactPhone;
+  $("fNotes").value    = DRAFT.notes;
+
+  renderDraftReminders();
+  renderDraftDocs();
+  renderDraftCustom();
+  $("editBack").classList.add("on");
+}
+function closeEditor(){ $("editBack").classList.remove("on"); DRAFT = null; }
+
+function readEditor(){
+  if (!DRAFT) return null;
+  DRAFT.propertyKey     = $("fProperty").value;
+  DRAFT.label           = $("fLabel").value.trim();
+  DRAFT.leaseType       = $("fType").value;
+  DRAFT.commencementDate= $("fStart").value;
+  DRAFT.expirationDate  = $("fEnd").value;
+  DRAFT.noticeDays      = $("fNotice").value === "" ? "" : Number($("fNotice").value);
+  DRAFT.baseRent        = $("fRent").value === "" ? "" : Number($("fRent").value);
+  DRAFT.rentFrequency   = $("fFreq").value;
+  DRAFT.renewalOptions  = $("fRenewal").value.trim();
+  DRAFT.landlord        = $("fLandlord").value.trim();
+  DRAFT.contactName     = $("fContact").value.trim();
+  DRAFT.contactEmail    = $("fEmail").value.trim();
+  DRAFT.contactPhone    = $("fPhone").value.trim();
+  DRAFT.notes           = $("fNotes").value.trim();
+  harvestCustom();
+
+  // Snapshot the property so the register still reads if FindMi is down.
+  const p = propByKey(DRAFT.propertyKey);
+  if (p) {
+    DRAFT.propertyName    = p.name;
+    DRAFT.propertyAddress = p.address;
+    DRAFT.storeNumber     = p.storeNumber;
+  }
+  return DRAFT;
+}
+
+/* ---- reminders inside the editor ---- */
+function renderDraftReminders(){
+  const exp = parseDate($("fEnd") ? $("fEnd").value : DRAFT.expirationDate);
+  // Chronological: the reminder that fires first sits at the top, so the list
+  // reads as the sequence of events leading up to the expiration.
+  const ref = exp || todayD();
+  const rows = (DRAFT.reminders || []).slice().sort((a, b) => {
+    const da = remDate(ref, a), db = remDate(ref, b);
+    return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+  });
+  DRAFT.reminders = rows;
+
+  $("remList").innerHTML = rows.length ? rows.map(r => {
+    const d = exp ? remDate(exp, r) : null;
+    const days = d ? daysBetween(todayD(), d) : null;
+    const when = !exp ? "set an expiration date to see this"
+      : (d ? "<b>" + esc(fmtDateLong(d)) + "</b> · " + esc(relDays(days)) : "—");
+    return '<div class="rem-row">' +
+      '<span class="rem-when">' + esc(remLabel(r)) + '</span>' +
+      '<span class="rem-date">' + when + '</span>' +
+      '<button class="btn btn-ghost btn-xs" data-del-rem="' + esc(r.id) + '">Remove</button></div>';
+  }).join("")
+  : '<div class="hint">No reminders on this lease. It will still alert inside 30 days of expiration.</div>';
+
+  $("remChips").innerHTML = REMINDER_PRESETS
+    .filter(p => !rows.some(r => r.mode === p.mode && Number(r.value) === p.value))
+    .map(p => '<button class="chip" data-preset="' + p.mode + ':' + p.value + '">+ ' + esc(remLabel(p)) + '</button>')
+    .join("");
+}
+function addReminder(mode, value){
+  value = Math.max(1, Math.round(Number(value) || 0));
+  if (!value) { toast("Enter how far ahead the reminder should fire", "err"); return; }
+  if (DRAFT.reminders.some(r => r.mode === mode && Number(r.value) === value)) {
+    toast("That reminder is already on this lease", "err"); return;
+  }
+  DRAFT.reminders.push({ id: uid("r"), mode, value });
+  renderDraftReminders();
+}
+
+/* ---- custom fields inside the editor ----
+   Read the inputs back into the draft before anything re-renders them, so a
+   field added mid-entry doesn't wipe what's already been typed. */
+function harvestCustom(){
+  if (!DRAFT) return;
+  DRAFT.custom = DRAFT.custom || {};
+  document.querySelectorAll("#cfList [data-cf]").forEach(el => {
+    DRAFT.custom[el.dataset.cf] = el.value;
+  });
+}
+function renderDraftCustom(){
+  if (!DRAFT) return;
+  harvestCustom();
+  const vals = DRAFT.custom || {};
+
+  if (!FIELDS.length) {
+    $("cfList").innerHTML = '<div class="hint">No extra fields yet. Use <b>Manage fields</b> to add whatever ' +
+      'else you track — parcel number, guarantor, insurance certificate, CAM cap. Anything you add shows up ' +
+      'on every lease from then on, and none of it is ever required.</div>';
+    return;
+  }
+
+  const one = f => {
+    const v = vals[f.id] == null ? "" : String(vals[f.id]);
+    const lbl = '<label class="label" for="cf_' + esc(f.id) + '">' + esc(f.label) + '</label>';
+    let input;
+    if (f.type === "textarea") {
+      input = '<textarea class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '">' + esc(v) + '</textarea>';
+    } else if (f.type === "choice" || f.type === "yesno") {
+      const opts = f.type === "yesno" ? ["Yes", "No"] : f.options;
+      input = '<select class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '">' +
+        '<option value="">— not set —</option>' +
+        opts.map(o => '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + '>' + esc(o) + '</option>').join("") +
+        '</select>';
+    } else {
+      const t = f.type === "date" ? "date" : (f.type === "number" || f.type === "money") ? "number" : "text";
+      const step = f.type === "money" ? ' step="0.01" min="0"' : "";
+      input = '<input class="input" id="cf_' + esc(f.id) + '" data-cf="' + esc(f.id) + '" type="' + t + '"' + step +
+        ' value="' + esc(v) + '">';
+    }
+    return '<div class="field"' + (f.type === "textarea" ? ' style="grid-column:1/-1"' : "") + '>' + lbl + input + '</div>';
+  };
+
+  $("cfList").innerHTML = '<div class="row row-2">' + FIELDS.map(one).join("") + '</div>';
+}
+
+/* ---- the field manager ---- */
+let FIELD_DRAFT = null;
+function openFieldManager(){
+  harvestCustom();
+  FIELD_DRAFT = JSON.parse(JSON.stringify(FIELDS));
+  $("fdType").innerHTML = Object.keys(FIELD_TYPES)
+    .map(k => '<option value="' + k + '">' + esc(FIELD_TYPES[k]) + '</option>').join("");
+  $("fdLabel").value = "";
+  $("fdOptions").value = "";
+  $("fdOptWrap").classList.add("hidden");
+  renderFieldDraft();
+  $("fieldBack").classList.add("on");
+}
+function closeFieldManager(){ $("fieldBack").classList.remove("on"); FIELD_DRAFT = null; }
+function renderFieldDraft(){
+  const used = {};
+  Object.values(LEASES).forEach(l => {
+    Object.entries(l.custom || {}).forEach(([k, v]) => { if (v !== "" && v != null) used[k] = (used[k] || 0) + 1; });
+  });
+  $("fdCount").textContent = FIELD_DRAFT.length + " field" + (FIELD_DRAFT.length === 1 ? "" : "s");
+  $("fdList").innerHTML = FIELD_DRAFT.length ? FIELD_DRAFT.map((f, i) =>
+    '<div class="rem-row">' +
+      '<input class="input" style="flex:1;min-width:150px" data-fd-label="' + i + '" value="' + esc(f.label) + '">' +
+      '<span class="rem-when">' + esc(FIELD_TYPES[f.type]) + '</span>' +
+      (used[f.id] ? '<span class="tag">' + used[f.id] + ' filled</span>' : '') +
+      '<button class="btn btn-ghost btn-xs" data-fd-up="' + i + '"' + (i === 0 ? " disabled" : "") + '>↑</button>' +
+      '<button class="btn btn-ghost btn-xs" data-fd-down="' + i + '"' + (i === FIELD_DRAFT.length - 1 ? " disabled" : "") + '>↓</button>' +
+      '<button class="btn btn-ghost btn-xs" data-fd-del="' + i + '">Remove</button>' +
+    '</div>').join("")
+    : '<div class="hint">Nothing yet. Add your first field below.</div>';
+}
+function harvestFieldLabels(){
+  document.querySelectorAll("#fdList [data-fd-label]").forEach(el => {
+    const f = FIELD_DRAFT[Number(el.dataset.fdLabel)];
+    if (f) f.label = el.value.trim() || f.label;
+  });
+}
+
+/* ---- documents (Filestack) ----
+   The picker script comes from its own CDN request, so it may not have parsed
+   the first time someone hits Upload. Retry rather than declaring uploads dead. */
+let filestackClient = null;
+function getFilestack(){
+  if (filestackClient) return filestackClient;
+  if (window.filestack && FILESTACK_API_KEY) {
+    try { filestackClient = window.filestack.init(FILESTACK_API_KEY); } catch (e) { return null; }
+  }
+  return filestackClient;
+}
+function slug(s){ return String(s || "misc").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "misc"; }
+function storagePath(){
+  const p = propByKey(DRAFT && DRAFT.propertyKey);
+  return "/leasemi/" + slug(p ? (p.storeNumber || p.rawName) : "unassigned") + "/";
+}
+function fmtSize(b){
+  if (!b) return "";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(0) + " KB";
+  return (b / 1048576).toFixed(1) + " MB";
+}
+function renderDraftDocs(){
+  const docs = DRAFT.documents || [];
+  $("docList").innerHTML = docs.length ? docs.map((f, i) =>
+    '<div class="doc-row">' +
+      '<div class="doc-ic">' + (/(pdf)$/i.test(f.filename || f.mimetype || "") || /pdf/i.test(f.mimetype) ? "PDF" : "DOC") + '</div>' +
+      '<div style="flex:1;min-width:0">' +
+        '<div class="doc-name">' + esc(f.name) + '</div>' +
+        '<div class="doc-meta">' + esc([fmtSize(f.size), f.uploadedBy, f.uploadedAt ? fmtDate(isoOf(new Date(f.uploadedAt))) : ""]
+          .filter(Boolean).join(" · ")) + '</div>' +
+      '</div>' +
+      '<a class="btn btn-ghost btn-xs" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">Open</a>' +
+      '<button class="btn btn-ghost btn-xs" data-rename-doc="' + i + '">Rename</button>' +
+      '<button class="btn btn-ghost btn-xs" data-del-doc="' + i + '">Remove</button>' +
+    '</div>').join("")
+    : '<div class="hint">No documents attached. Upload the executed lease, amendments, estoppels — anything you want on hand at renewal.</div>';
+}
+function uploadDocs(){
+  const client = getFilestack();
+  if (!client) { toast("Upload isn't ready yet — the picker is still loading. Try again in a second.", "err"); return; }
+  client.picker({
+    maxFiles: 10,
+    accept: ["application/pdf", ".pdf", ".doc", ".docx", "image/*"],
+    fromSources: ["local_file_system", "googledrive", "dropbox", "onedrive", "url"],
+    storeTo: { path: storagePath() },
+    onUploadDone: res => {
+      (res.filesUploaded || []).forEach(f => {
+        DRAFT.documents.push({
+          name: (f.filename || "Document").replace(/\.[^.]+$/, ""),
+          url: f.url, filename: f.filename || "", size: f.size || 0,
+          mimetype: f.mimetype || "", uploadedAt: Date.now(),
+          uploadedBy: (fbAuth.currentUser && fbAuth.currentUser.email) || ""
+        });
+      });
+      renderDraftDocs();
+      toast((res.filesUploaded || []).length + " file(s) attached — remember to save the lease");
+    }
+  }).open();
+}
+
+/* ============================== LEASE DETAIL ============================== */
+let VIEWING = null;
+function openLeaseDetail(id){
+  const l = LEASES[id];
+  if (!l) { toast("That lease is no longer in the register", "err"); return; }
+  VIEWING = id;
+  const p  = leaseProperty(l);
+  const st = statusOf(l);
+  const c  = STATUS[st].color;
+  const d  = daysLeft(l);
+  const start = parseDate(l.commencementDate), end = parseDate(l.expirationDate);
+
+  // Elapsed share of the term, for the progress bar.
+  let pct = 0;
+  if (start && end && end > start) {
+    pct = Math.min(100, Math.max(0, Math.round((todayD() - start) / (end - start) * 100)));
+  } else if (end) { pct = d !== null && d < 0 ? 100 : 0; }
+
+  $("viewTitle").innerHTML = esc(leaseTitle(l)) + " " + pill(st);
+
+  const cd = d === null
+    ? '<div class="countdown" style="--lc:var(--s-none)"><div class="cd-n">—</div><div class="cd-t">' +
+      '<b>No expiration date on file</b><span>Add one so reminders and calendar exports can work.</span></div></div>'
+    : '<div class="countdown" style="--lc:' + c + '"><div class="cd-n">' + (d < 0 ? "−" : "") + Math.abs(d) + '</div>' +
+      '<div class="cd-t"><b>' + (d < 0 ? "Expired " + humanSpan(d) + " ago" : humanSpan(d) + " remaining") + '</b>' +
+      '<span>' + esc((start ? fmtDate(l.commencementDate) + " → " : "") + fmtDate(l.expirationDate)) + '</span>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div></div></div>';
+
+  const rows = [];
+  const push = (k, v) => { if (v) rows.push("<dt>" + esc(k) + "</dt><dd>" + v + "</dd>"); };
+  push("Property", esc(p.name) + (p.source === "findmi" ? ' <span class="tag">FindMi</span>' : ' <span class="tag custom">Added here</span>'));
+  push("Address", esc(p.address));
+  push("Lease type", esc(LEASE_TYPES[l.leaseType] || "Other"));
+  push("Term", esc(l.commencementDate
+    ? fmtDate(l.commencementDate) + " → " + fmtDate(l.expirationDate)
+    : (l.expirationDate ? "through " + fmtDate(l.expirationDate) : "")));
+  // The frequency alone ("per month") is not a rent — only show it with a figure.
+  const rent = money(l.baseRent);
+  push("Base rent", rent ? esc([rent, FREQ[l.rentFrequency]].filter(Boolean).join(" ")) : "");
+  push("Renewal options", esc(l.renewalOptions));
+  if (l.noticeDays !== "" && l.noticeDays !== null) {
+    const nd = Number(l.noticeDays);
+    const deadline = end ? minusDays(end, nd) : null;
+    push("Notice required", nd + " days" + (deadline
+      ? " — notify by <b>" + esc(fmtDate(isoOf(deadline))) + "</b> (" + esc(relDays(daysBetween(todayD(), deadline))) + ")" : ""));
+  }
+  push("Landlord", esc(l.landlord));
+  push("Contact", esc([l.contactName, l.contactEmail, l.contactPhone].filter(Boolean).join(" · ")));
+  // Custom fields, in the order they're arranged in the field manager. A blank
+  // one simply doesn't appear — that's what "not mandatory" has to mean here.
+  FIELDS.forEach(f => push(f.label, esc(fieldValueText(f, (l.custom || {})[f.id])).replace(/\n/g, "<br>")));
+  push("Notes", esc(l.notes).replace(/\n/g, "<br>"));
+  push("Last updated", l.updatedAt ? esc(new Date(l.updatedAt).toLocaleString("en-US")) +
+    (l.updatedBy ? " by " + esc(l.updatedBy) : "") : "");
+
+  const docs = l.documents || [];
+  const docHtml = docs.length ? docs.map(f =>
+    '<div class="doc-row"><div class="doc-ic">' + (/pdf/i.test(f.mimetype + f.filename) ? "PDF" : "DOC") + '</div>' +
+    '<div style="flex:1;min-width:0"><div class="doc-name">' + esc(f.name) + '</div>' +
+    '<div class="doc-meta">' + esc([fmtSize(f.size), f.uploadedBy].filter(Boolean).join(" · ")) + '</div></div>' +
+    '<a class="btn btn-primary btn-xs" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">Open PDF</a></div>').join("")
+    : '<div class="hint">No documents attached yet.</div>';
+
+  const als = alertsFor(l).filter(a => a.kind === "reminder")
+    .sort((x, y) => x.due - y.due);
+  const remHtml = als.length ? als.map(a =>
+    '<div class="rem-row"><span class="rem-when">' + esc(remLabel(a.rem)) + '</span>' +
+    '<span class="rem-date"><b>' + esc(fmtDate(a.dueISO)) + '</b> · ' +
+      esc(a.fired ? (a.acked ? "fired · dismissed" : "firing now") : relDays(a.dueDays)) + '</span>' +
+    (a.fired
+      ? '<button class="btn btn-ghost btn-xs" data-' + (a.acked ? "unack" : "ack") + '="' + esc(l.id) + '|' + esc(a.ackId) + '">' +
+        (a.acked ? "Restore" : "Dismiss") + '</button>'
+      : '') + '</div>').join("")
+    : '<div class="hint">No reminders configured — only the built-in 30-day expiration alert will fire.</div>';
+
+  $("viewBody").innerHTML =
+    cd +
+    '<div class="sec"><div class="sec-head"><div class="sec-title">Details</div></div>' +
+      '<div class="sec-body"><dl class="kv">' + rows.join("") + '</dl></div></div>' +
+    '<div class="sec"><div class="sec-head"><div class="sec-title">Documents</div>' +
+      '<span class="grp-count">' + docs.length + '</span></div><div class="sec-body">' + docHtml + '</div></div>' +
+    '<div class="sec"><div class="sec-head"><div class="sec-title">Reminders</div></div>' +
+      '<div class="sec-body">' + remHtml + '</div></div>';
+
+  $("viewBack").classList.add("on");
+}
+function closeDetail(){ $("viewBack").classList.remove("on"); VIEWING = null; }
+
+/* ============================ PROPERTY EDITOR ============================ */
+let PROP_DRAFT = null;
+function openPropEditor(id){
+  const p = id ? PROPS[id] : null;
+  PROP_DRAFT = { id: id || "", name: p ? p.name : "", address: p ? p.address : "",
+                 ref: p ? p.ref : "", notes: p ? p.notes : "" };
+  $("propTitle").textContent = id ? "Edit property" : "Add property";
+  $("pName").value  = PROP_DRAFT.name || "";
+  $("pAddr").value  = PROP_DRAFT.address || "";
+  $("pRef").value   = PROP_DRAFT.ref || "";
+  $("pNotes").value = PROP_DRAFT.notes || "";
+  $("propDelete").classList.toggle("hidden", !id);
+  $("propBack").classList.add("on");
+}
+function closePropEditor(){ $("propBack").classList.remove("on"); PROP_DRAFT = null; }
+
+/* ========================== CALENDAR (.ics) EXPORT ==========================
+   RFC 5545. Every event is an all-day VEVENT with a stable UID, so re-importing
+   the same file updates the existing appointment in Outlook instead of piling
+   up duplicates. TRANSP:TRANSPARENT + BUSYSTATUS:FREE keeps a year of lease
+   reminders from making you look booked solid.
+   ========================================================================== */
+function ical(s){
+  return String(s == null ? "" : s)
+    .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
+}
+/* RFC 5545 folds at 75 OCTETS, not characters. Store names and notes are full
+   of em dashes and middots, so counting characters would ship over-long lines
+   that some importers truncate. Iterating the string with for..of walks whole
+   code points, so a surrogate pair is never split down the middle either. */
+function fold(line){
+  const enc = new TextEncoder();
+  if (enc.encode(line).length <= 75) return line;
+  const out = [];
+  let cur = "", bytes = 0;
+  for (const ch of line) {
+    const b = enc.encode(ch).length;
+    if (bytes + b > 74) { out.push(cur); cur = " "; bytes = 1; }
+    cur += ch; bytes += b;
+  }
+  out.push(cur);
+  return out.join("\r\n");
+}
+function icsDate(d){ return d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()); }
+function icsStamp(){ return new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""); }
+
+function leaseDescription(l, extraFirstLine){
+  const p = leaseProperty(l);
+  const end = parseDate(l.expirationDate);
+  const lines = [];
+  if (extraFirstLine) lines.push(extraFirstLine, "");
+  lines.push("Property: " + p.name);
+  if (p.address) lines.push("Address: " + p.address);
+  lines.push("Lease type: " + (LEASE_TYPES[l.leaseType] || "Other"));
+  lines.push("Expires: " + fmtDate(l.expirationDate));
+  if (l.commencementDate) lines.push("Commenced: " + fmtDate(l.commencementDate));
+  if (money(l.baseRent)) lines.push("Base rent: " + [money(l.baseRent), FREQ[l.rentFrequency]].filter(Boolean).join(" "));
+  if (l.renewalOptions) lines.push("Renewal options: " + l.renewalOptions);
+  if (l.noticeDays !== "" && l.noticeDays !== null && end) {
+    lines.push("Notice required: " + l.noticeDays + " days — notify by " + fmtDate(isoOf(minusDays(end, Number(l.noticeDays)))));
+  }
+  if (l.landlord) lines.push("Landlord: " + l.landlord);
+  const contact = [l.contactName, l.contactEmail, l.contactPhone].filter(Boolean).join(" · ");
+  if (contact) lines.push("Contact: " + contact);
+  FIELDS.forEach(f => {
+    const v = fieldValueText(f, (l.custom || {})[f.id]);
+    if (v) lines.push(f.label + ": " + v);
+  });
+  if (l.notes) lines.push("", "Notes: " + l.notes);
+  (l.documents || []).forEach((f, i) => {
+    if (i === 0) lines.push("", "Documents:");
+    lines.push("  " + f.name + " — " + f.url);
+  });
+  lines.push("", "Generated by LeaseMi (DPM lease register).");
+  return lines.join("\n");
+}
+
+/* Build the event list for a scope. Returns [{uid,date,summary,description,location,kind}] */
+function exportEvents(scope, onlyLeaseId){
+  const t = todayD();
+  const horizon = new Date(t.getFullYear() + 1, t.getMonth(), t.getDate(), 12);
+  const out = [];
+  const leases = Object.values(LEASES)
+    .filter(l => !onlyLeaseId || l.id === onlyLeaseId)
+    .filter(l => parseDate(l.expirationDate));
+
+  if (scope === "due") {
+    // Everything sitting in the bell right now, dated today so it lands where
+    // it can actually be acted on rather than back in the past.
+    liveAlerts()
+      .filter(a => !onlyLeaseId || a.leaseId === onlyLeaseId)
+      .forEach(a => {
+        const l = a.lease, p = leaseProperty(l);
+        out.push({
+          uid: "leasemi-due-" + l.id + "-" + a.ackId,
+          date: t, kind: "due",
+          summary: "ACTION — " + a.title + ": " + leaseTitle(l),
+          location: p.address || p.name,
+          description: leaseDescription(l, "This reminder was already due on " + fmtDate(a.dueISO) + ".")
+        });
+      });
+    return out;
+  }
+
+  leases.forEach(l => {
+    const end = parseDate(l.expirationDate);
+    const p = leaseProperty(l);
+
+    if (scope !== "expiry") {
+      (l.reminders || []).forEach(r => {
+        const d = remDate(end, r);
+        if (!d) return;
+        if (d < t) return;                                  // already passed
+        if (scope === "12mo" && d > horizon) return;
+        out.push({
+          uid: "leasemi-" + l.id + "-" + r.id,
+          date: d, kind: "reminder",
+          summary: "Lease reminder (" + remShort(r) + " out) — " + leaseTitle(l),
+          location: p.address || p.name,
+          description: leaseDescription(l,
+            "Reminder set for " + remLabel(r) + " expiration. The lease expires " + fmtDate(l.expirationDate) + ".")
+        });
+      });
+    }
+
+    if (end >= t && !(scope === "12mo" && end > horizon)) {
+      out.push({
+        uid: "leasemi-" + l.id + "-expiry",
+        date: end, kind: "expiry",
+        summary: "LEASE EXPIRES — " + leaseTitle(l),
+        location: p.address || p.name,
+        description: leaseDescription(l, "This lease expires today.")
+      });
+    }
+  });
+
+  return out.sort((a, b) => a.date - b.date);
+}
+
+function buildICS(events, withAlarm, calName){
+  const stamp = icsStamp();
+  const L = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Dossani Paradise Management//LeaseMi " + APP_VERSION + "//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "X-WR-CALNAME:" + ical(calName || "LeaseMi — Lease reminders"),
+    "X-WR-TIMEZONE:America/Chicago"
+  ];
+  events.forEach(ev => {
+    const next = new Date(ev.date); next.setDate(next.getDate() + 1);
+    L.push("BEGIN:VEVENT");
+    L.push("UID:" + ical(ev.uid) + "@leasemi.dossaniparadise.com");
+    L.push("DTSTAMP:" + stamp);
+    L.push("SEQUENCE:0");
+    L.push("DTSTART;VALUE=DATE:" + icsDate(ev.date));
+    L.push("DTEND;VALUE=DATE:" + icsDate(next));
+    L.push("SUMMARY:" + ical(ev.summary));
+    if (ev.location) L.push("LOCATION:" + ical(ev.location));
+    L.push("DESCRIPTION:" + ical(ev.description));
+    L.push("CATEGORIES:" + (ev.kind === "expiry" ? "Lease expiration" : "Lease reminder"));
+    L.push("CLASS:PUBLIC");
+    L.push("TRANSP:TRANSPARENT");
+    L.push("X-MICROSOFT-CDO-BUSYSTATUS:FREE");
+    L.push("STATUS:CONFIRMED");
+    if (withAlarm) {
+      L.push("BEGIN:VALARM");
+      L.push("ACTION:DISPLAY");
+      L.push("DESCRIPTION:" + ical(ev.summary));
+      L.push("TRIGGER;RELATED=START:PT9H");   // 9:00 AM on the day of the event
+      L.push("END:VALARM");
+    }
+    L.push("END:VEVENT");
+  });
+  L.push("END:VCALENDAR");
+  return L.map(fold).join("\r\n") + "\r\n";
+}
+
+function downloadICS(text, filename){
+  const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+function currentScope(){
+  const r = document.querySelector('input[name="expScope"]:checked');
+  return r ? r.value : "all";
+}
+function renderExport(){
+  const prev = $("expPreview");
+  if (!prev) return;
+  const evs = exportEvents(currentScope(), $("expLease").value || "");
+  $("expCount").textContent = evs.length + " event" + (evs.length === 1 ? "" : "s");
+  prev.textContent = evs.length
+    ? evs.slice(0, 60).map(e => isoOf(e.date) + "  " + e.summary).join("\n") +
+      (evs.length > 60 ? "\n… and " + (evs.length - 60) + " more" : "")
+    : "Nothing matches this scope yet.";
+  $("expDownload").disabled = !evs.length;
+}
+function doExport(scope, leaseId, filename){
+  const evs = exportEvents(scope, leaseId || "");
+  if (!evs.length) { toast("Nothing to export for that selection", "err"); return; }
+  const alarm = $("expAlarm") ? $("expAlarm").checked : true;
+  downloadICS(buildICS(evs, alarm), filename || ("leasemi-" + isoOf(todayD()) + ".ics"));
+  toast(evs.length + " event(s) downloaded — import the .ics into Outlook");
+}
+
+/* ========================= DESKTOP NOTIFICATIONS =========================
+   The bell is the source of truth; this is the extra nudge that reaches you
+   with the tab in the background. One pop-up per reminder per day, tracked in
+   this browser so a refresh doesn't re-fire everything. */
+const NOTIFIED_KEY = "leasemi_notified_v1";
+function desktopNotifyState(){ return ("Notification" in window) ? Notification.permission : "unsupported"; }
+async function askDesktopNotify(){
+  if (!("Notification" in window)) { toast("This browser doesn't support desktop notifications", "err"); return; }
+  try {
+    const r = await Notification.requestPermission();
+    if (r === "granted") { toast("Desktop pop-ups on"); maybeDesktopNotify(); }
+    else toast("Desktop pop-ups stay off — the bell still works", "err");
+  } catch (e) { /* older browsers use the callback form; the bell still works */ }
+  renderDashboard();
+}
+function maybeDesktopNotify(){
+  if (desktopNotifyState() !== "granted") return;
+  let seen = {};
+  try { seen = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || "{}"); } catch (e) {}
+  const today = isoOf(todayD());
+  const live = liveAlerts();
+
+  live.slice(0, 6).forEach(a => {
+    if (seen[a.key] === today) return;
+    seen[a.key] = today;
+    try {
+      const n = new Notification("LeaseMi — " + a.title, {
+        body: leaseTitle(a.lease) + "\n" +
+              (a.expDays < 0 ? "Expired " + fmtDate(a.lease.expirationDate)
+                             : "Expires " + fmtDate(a.lease.expirationDate) + " (" + a.expDays + " days)"),
+        tag: a.key, requireInteraction: false
+      });
+      n.onclick = () => { window.focus(); openLeaseDetail(a.leaseId); n.close(); };
+    } catch (e) { /* Notification constructor is blocked on some mobile browsers */ }
+  });
+
+  // Keep the ledger from growing forever.
+  const keys = Object.keys(seen);
+  if (keys.length > 400) keys.slice(0, keys.length - 300).forEach(k => delete seen[k]);
+  try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify(seen)); } catch (e) {}
+}
+
+/* ================================ WIRING ================================ */
+function bind(){
+  /* --- login --- */
+  $("loginBtn").addEventListener("click", attemptLogin);
+  $("resetBtn").addEventListener("click", sendReset);
+  ["loginEmail","loginPass"].forEach(id =>
+    $(id).addEventListener("keydown", e => { if (e.key === "Enter") attemptLogin(); }));
+
+  /* --- top bar --- */
+  $("navtabs").addEventListener("click", e => {
+    const b = e.target.closest(".navtab");
+    if (b) setView(b.dataset.view);
+  });
+  $("signoutBtn").addEventListener("click", () => fbAuth.signOut());
+  $("refreshBtn").addEventListener("click", async () => {
+    $("refreshBtn").style.transform = "rotate(360deg)";
+    await loadFindMi(true);
+    setTimeout(() => { $("refreshBtn").style.transform = ""; }, 320);
+  });
+  $("bellBtn").addEventListener("click", () => openNotif(true));
+  $("notifClose").addEventListener("click", () => openNotif(false));
+  $("notifBack").addEventListener("click", () => openNotif(false));
+  $("notifShowDismissed").addEventListener("click", () => { SHOW_DISMISSED = !SHOW_DISMISSED; renderNotifications(); });
+  $("notifExport").addEventListener("click", () => doExport("due", "", "leasemi-due-" + isoOf(todayD()) + ".ics"));
+
+  /* --- dashboard --- */
+  $("dashAddBtn").addEventListener("click", () => openEditor(blankLease()));
+  $("leasesAddBtn").addEventListener("click", () => openEditor(blankLease()));
+  $("dashExportBtn").addEventListener("click", () => setView("calendar"));
+  $("dashTiles").addEventListener("click", e => {
+    const b = e.target.closest("[data-filter]");
+    if (!b) return;
+    if (b.dataset.filter === "__bell") { openNotif(true); return; }
+    F_STATUS = b.dataset.filter;
+    $("filterStatus").value = F_STATUS;
+    setView("leases");
+    renderLeases();
+  });
+  $("dashBanner").addEventListener("click", e => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "open-bell")  openNotif(true);
+    if (b.dataset.act === "export-due") doExport("due", "", "leasemi-due-" + isoOf(todayD()) + ".ics");
+    if (b.dataset.act === "ask-notify") askDesktopNotify();
+  });
+
+  /* --- lease list --- */
+  $("searchBox").addEventListener("input", e => { SEARCH = e.target.value.trim(); renderLeases(); });
+  $("filterStatus").addEventListener("change", e => { F_STATUS = e.target.value; renderLeases(); });
+  $("filterType").addEventListener("change", e => { F_TYPE = e.target.value; renderLeases(); });
+  $("sortBy").addEventListener("change", e => { SORT = e.target.value; renderLeases(); });
+
+  /* Card clicks, wherever a card is rendered. */
+  document.addEventListener("click", e => {
+    const card = e.target.closest(".lease-card");
+    if (card && card.dataset.lease) { openLeaseDetail(card.dataset.lease); return; }
+
+    const openL = e.target.closest("[data-open-lease]");
+    if (openL) { openNotif(false); openLeaseDetail(openL.dataset.openLease); return; }
+
+    const icsL = e.target.closest("[data-ics-lease]");
+    if (icsL) {
+      const l = LEASES[icsL.dataset.icsLease];
+      doExport("all", icsL.dataset.icsLease, "leasemi-" + slug(l ? leaseTitle(l) : "lease") + ".ics");
+      return;
+    }
+
+    const ack = e.target.closest("[data-ack]");
+    if (ack) {
+      const [lid, rid] = ack.dataset.ack.split("|");
+      setAck(lid, rid, true).then(() => { toast("Dismissed"); if (VIEWING === lid) openLeaseDetail(lid); })
+        .catch(err => toast(err.message || "Couldn't dismiss", "err"));
+      return;
+    }
+    const un = e.target.closest("[data-unack]");
+    if (un) {
+      const [lid, rid] = un.dataset.unack.split("|");
+      setAck(lid, rid, false).then(() => { toast("Restored"); if (VIEWING === lid) openLeaseDetail(lid); })
+        .catch(err => toast(err.message || "Couldn't restore", "err"));
+      return;
+    }
+
+    const ep = e.target.closest("[data-edit-prop]");
+    if (ep) { openPropEditor(ep.dataset.editProp); return; }
+
+    const nl = e.target.closest("[data-new-lease-for]");
+    if (nl) { openEditor(blankLease(nl.dataset.newLeaseFor)); return; }
+  });
+
+  /* --- lease detail --- */
+  $("viewClose").addEventListener("click", closeDetail);
+  $("viewCloseBtn").addEventListener("click", closeDetail);
+  $("viewEdit").addEventListener("click", () => {
+    const l = LEASES[VIEWING];
+    closeDetail();
+    if (l) openEditor(l);
+  });
+  $("viewExport").addEventListener("click", () => {
+    const l = LEASES[VIEWING];
+    if (l) doExport("all", l.id, "leasemi-" + slug(leaseTitle(l)) + ".ics");
+  });
+
+  /* --- lease editor --- */
+  $("editClose").addEventListener("click", closeEditor);
+  $("editCancel").addEventListener("click", closeEditor);
+  $("fEnd").addEventListener("change", () => { if (DRAFT) { DRAFT.expirationDate = $("fEnd").value; renderDraftReminders(); } });
+  $("remAddBtn").addEventListener("click", () => addReminder($("remMode").value, $("remValue").value));
+  $("remChips").addEventListener("click", e => {
+    const c = e.target.closest("[data-preset]");
+    if (!c) return;
+    const [mode, value] = c.dataset.preset.split(":");
+    addReminder(mode, value);
+  });
+  $("remList").addEventListener("click", e => {
+    const b = e.target.closest("[data-del-rem]");
+    if (!b) return;
+    DRAFT.reminders = DRAFT.reminders.filter(r => r.id !== b.dataset.delRem);
+    renderDraftReminders();
+  });
+  $("cfManageBtn").addEventListener("click", openFieldManager);
+  $("fieldsBtn").addEventListener("click", openFieldManager);
+  $("docUploadBtn").addEventListener("click", uploadDocs);
+
+  /* --- field manager --- */
+  $("fieldClose").addEventListener("click", closeFieldManager);
+  $("fieldCancel").addEventListener("click", closeFieldManager);
+  $("fdType").addEventListener("change", e =>
+    $("fdOptWrap").classList.toggle("hidden", e.target.value !== "choice"));
+  $("fdAddBtn").addEventListener("click", () => {
+    const label = $("fdLabel").value.trim();
+    const type  = $("fdType").value;
+    if (!label) { toast("Give the field a name", "err"); return; }
+    harvestFieldLabels();
+    if (FIELD_DRAFT.some(f => f.label.toLowerCase() === label.toLowerCase())) {
+      toast("A field with that name already exists", "err"); return;
+    }
+    const options = type === "choice"
+      ? $("fdOptions").value.split("\n").map(s => s.trim()).filter(Boolean) : [];
+    if (type === "choice" && options.length < 2) { toast("Give the list at least two choices", "err"); return; }
+    FIELD_DRAFT.push({ id: uid("f"), label, type, options });
+    $("fdLabel").value = ""; $("fdOptions").value = "";
+    renderFieldDraft();
+  });
+  $("fdList").addEventListener("click", e => {
+    const up = e.target.closest("[data-fd-up]"), dn = e.target.closest("[data-fd-down]"),
+          del = e.target.closest("[data-fd-del]");
+    if (!up && !dn && !del) return;
+    harvestFieldLabels();
+    if (up) { const i = +up.dataset.fdUp;   [FIELD_DRAFT[i-1], FIELD_DRAFT[i]] = [FIELD_DRAFT[i], FIELD_DRAFT[i-1]]; }
+    if (dn) { const i = +dn.dataset.fdDown; [FIELD_DRAFT[i+1], FIELD_DRAFT[i]] = [FIELD_DRAFT[i], FIELD_DRAFT[i+1]]; }
+    if (del) {
+      const i = +del.dataset.fdDel, f = FIELD_DRAFT[i];
+      const n = Object.values(LEASES).filter(l => (l.custom || {})[f.id]).length;
+      if (!confirm('Remove the "' + f.label + '" field?' +
+        (n ? "\n\n" + n + " lease(s) have a value in it. The values stay in the database but stop showing anywhere." : ""))) return;
+      FIELD_DRAFT.splice(i, 1);
+    }
+    renderFieldDraft();
+  });
+  $("fieldSave").addEventListener("click", async () => {
+    harvestFieldLabels();
+    const btn = $("fieldSave");
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await saveFields(FIELD_DRAFT);
+      closeFieldManager();
+      toast("Fields saved — they're on every lease now");
+    } catch (e) {
+      toast(e.message || "Couldn't save the fields", "err");
+    } finally { btn.disabled = false; btn.textContent = "Save fields"; }
+  });
+  $("docList").addEventListener("click", e => {
+    const del = e.target.closest("[data-del-doc]");
+    if (del) {
+      const i = Number(del.dataset.delDoc);
+      if (confirm("Remove \"" + (DRAFT.documents[i] || {}).name + "\" from this lease?\n\nThe file stays in Filestack; only the link on this lease is removed.")) {
+        DRAFT.documents.splice(i, 1);
+        renderDraftDocs();
+      }
+      return;
+    }
+    const ren = e.target.closest("[data-rename-doc]");
+    if (ren) {
+      const i = Number(ren.dataset.renameDoc);
+      const name = prompt("Document name", DRAFT.documents[i].name);
+      if (name !== null && name.trim()) { DRAFT.documents[i].name = name.trim(); renderDraftDocs(); }
+    }
+  });
+  $("editSave").addEventListener("click", async () => {
+    const l = readEditor();
+    if (!l) return;
+    if (!l.propertyKey) { toast("Pick a property first", "err"); return; }
+    if (!l.expirationDate) {
+      if (!confirm("No expiration date set. Reminders and calendar exports won't work for this lease.\n\nSave anyway?")) return;
+    }
+    if (l.commencementDate && l.expirationDate && parseDate(l.commencementDate) > parseDate(l.expirationDate)) {
+      toast("The expiration date is before the commencement date", "err"); return;
+    }
+    const btn = $("editSave");
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await saveLease(l);
+      closeEditor();
+      toast("Lease saved");
+    } catch (e) {
+      toast(e.message || "Save failed — check the Firestore rules", "err");
+    } finally {
+      btn.disabled = false; btn.textContent = "Save lease";
+    }
+  });
+  $("editDelete").addEventListener("click", async () => {
+    if (!DRAFT || !DRAFT.id) return;
+    if (!confirm("Delete this lease from the register?\n\nUploaded documents stay in Filestack, but this record and its reminders are gone.")) return;
+    try { await deleteLease(DRAFT.id); closeEditor(); toast("Lease deleted"); }
+    catch (e) { toast(e.message || "Delete failed", "err"); }
+  });
+
+  /* --- properties --- */
+  $("propAddBtn").addEventListener("click", () => openPropEditor(""));
+  $("propRefreshBtn").addEventListener("click", () => loadFindMi(true));
+  $("propSearch").addEventListener("input", e => { PROP_SEARCH = e.target.value.trim(); renderProperties(); });
+  $("propClose").addEventListener("click", closePropEditor);
+  $("propCancel").addEventListener("click", closePropEditor);
+  $("propSave").addEventListener("click", async () => {
+    const name = $("pName").value.trim();
+    if (!name) { toast("Give the property a name", "err"); return; }
+    try {
+      await saveProperty({ id: PROP_DRAFT.id, name, address: $("pAddr").value.trim(),
+                           ref: $("pRef").value.trim(), notes: $("pNotes").value.trim() });
+      closePropEditor();
+      toast("Property saved");
+    } catch (e) { toast(e.message || "Save failed", "err"); }
+  });
+  $("propDelete").addEventListener("click", async () => {
+    if (!PROP_DRAFT || !PROP_DRAFT.id) return;
+    const used = Object.values(LEASES).filter(l => l.propertyKey === "custom:" + PROP_DRAFT.id).length;
+    if (used) { toast(used + " lease(s) still point at this property", "err"); return; }
+    if (!confirm("Delete this property?")) return;
+    try { await fbDb.collection(PROPS_COL).doc(PROP_DRAFT.id).delete(); closePropEditor(); toast("Property deleted"); }
+    catch (e) { toast(e.message || "Delete failed", "err"); }
+  });
+
+  /* --- calendar export --- */
+  document.querySelectorAll('input[name="expScope"]').forEach(r =>
+    r.addEventListener("change", () => {
+      document.querySelectorAll(".exp-opt").forEach(o => o.classList.toggle("on", o.contains(document.querySelector('input[name="expScope"]:checked'))));
+      renderExport();
+    }));
+  $("expLease").addEventListener("change", renderExport);
+  $("expAlarm").addEventListener("change", renderExport);
+  $("expDownload").addEventListener("click", () => doExport(currentScope(), $("expLease").value || ""));
+
+  /* --- backdrops + escape --- */
+  ["editBack","viewBack","propBack","fieldBack"].forEach(id =>
+    $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).classList.remove("on"); }));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if ($("notifPanel").classList.contains("on")) return openNotif(false);
+    // Innermost first, so Escape in the field manager doesn't also drop the
+    // lease editor underneath it.
+    for (const id of ["fieldBack","propBack","viewBack","editBack"]) {
+      if ($(id).classList.contains("on")) { $(id).classList.remove("on"); return; }
+    }
+  });
+}
+
+/* ================================= BOOT ================================= */
+function showApp(on){
+  $("app").classList.toggle("hidden", !on);
+  $("loginStage").classList.toggle("hidden", on);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bind();
+  showApp(false);
+  $("verLabel").textContent = APP_VERSION;
+
+  if (!initFirebase()) {
+    $("loginErr").textContent = "Firebase didn't load. Check your connection and reload.";
+    $("loginErr").classList.remove("hidden");
+    return;
+  }
+
+  fbAuth.onAuthStateChanged(async user => {
+    USER = user;
+    if (!user) {
+      if (unsubLeases) { unsubLeases(); unsubLeases = null; }
+      if (unsubProps)  { unsubProps();  unsubProps  = null; }
+      if (unsubFields) { unsubFields(); unsubFields = null; }
+      LEASES = {}; PROPS = {}; FIELDS = [];
+      showApp(false);
+      $("loginPass").value = "";
+      return;
+    }
+
+    $("whoName").textContent = user.email || "Signed in";
+    showApp(true);
+    showLoader(true);
+    watchData();
+    await loadFindMi(false);
+    showLoader(false);
+    setView("dashboard");
+    setTimeout(maybeDesktopNotify, 1200);
+  });
+
+  /* Day counts and "firing now" states are computed against today's date, so
+     a tab left open overnight would quietly go stale. Re-render on a timer and
+     whenever the tab comes back to the foreground. */
+  setInterval(() => { if (USER) { renderAll(); maybeDesktopNotify(); } }, 15 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && USER) { renderAll(); maybeDesktopNotify(); }
+  });
+});
+</script>
+
+<!-- =========================================================================
+     SETUP NOTES
+
+     1. FIREBASE AUTHENTICATION
+        Console -> Build -> Authentication -> Sign-in method -> enable
+        "Email/Password". Then Users -> Add user, and create
+        husain@dossaniparadise.com with a password. Repeat for anyone else who
+        needs in. There is no self-signup: an account only exists if you make it.
+
+     2. FIRESTORE DATABASE
+        Console -> Build -> Firestore Database -> Create database (production
+        mode is fine; the rules below replace whatever it starts with).
+        No collections need to be created by hand — the app writes "leases",
+        "properties" and site/fields the first time you save something.
+
+     2b. CUSTOM FIELDS
+        Properties -> "Lease fields" (or "Manage fields" inside any lease) adds
+        your own fields: parcel number, guarantor, CAM cap, whatever. They are
+        stored once at site/fields and appear on EVERY lease from then on,
+        including ones already saved. None of them is ever required — a blank
+        value simply doesn't show on the lease detail or in the calendar export.
+        Removing a field hides it everywhere but leaves the stored values alone,
+        so putting it back brings the data with it.
+
+     3. SECURITY RULES  (Firestore -> Rules -> paste -> Publish)
+        This is the build you asked for: anyone you create in Firebase Auth can
+        read and edit. Signed out = no access at all.
+
+        rules_version = '2';
+        service cloud.firestore {
+          match /databases/{database}/documents {
+
+            // Signed in = full access. Signed out = nothing.
+            match /leases/{leaseId} {
+              allow read, write: if request.auth != null;
+            }
+            match /properties/{propId} {
+              allow read, write: if request.auth != null;
+            }
+            match /site/{docId} {
+              allow read: if request.auth != null;
+              allow write: if request.auth != null;
+            }
+
+            // Anything not named above stays locked.
+            match /{document=**} {
+              allow read, write: if false;
+            }
+          }
+        }
+
+     3b. IF YOU LATER WANT A READ-ONLY TIER
+        Create a document at site/admins with a field "emails" (array of
+        lowercase addresses), then swap the leases/properties blocks for:
+
+            allow read:  if request.auth != null;
+            allow write: if request.auth != null &&
+              request.auth.token.email.lower() in
+                get(/databases/$(database)/documents/site/admins).data.emails;
+
+     4. FILESTACK
+        FILESTACK_API_KEY at the top of this file is the same public key the HR
+        Portal uses. Lock it to your domains in the Filestack dashboard
+        (Security -> Application Settings -> Domains) or anyone who views source
+        can upload against your quota. Lease PDFs land under /leasemi/<store>/.
+
+     5. FINDMI
+        Store locations are read from the alignment master over a plain GET.
+        LeaseMi never writes there. If the endpoint is unreachable the app falls
+        back to the last copy cached in the browser, and every lease carries a
+        snapshot of its property name and address so the register still reads.
+
+     6. OUTLOOK IMPORT
+        Calendar export -> pick a scope -> Download .ics. In Outlook desktop:
+        File -> Open & Export -> Import/Export -> Import an iCalendar (.ics)
+        file -> Import (merges into your calendar) or Open as New (a separate
+        calendar you can switch off). Outlook on the web: Calendar -> Add
+        calendar -> Upload from file. Events use stable UIDs, so re-importing an
+        updated file refreshes the existing appointments instead of duplicating
+        them.
+     ========================================================================= -->
+</body>
+</html>
