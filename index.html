@@ -81,6 +81,15 @@
   const FINDMI_API = "https://alignment-api-khaki.vercel.app/api/dpm-alignment";
   const FINDMI_URL = "https://dossaniparadise.github.io/DPM-FindMi/";
 
+  /* CARTO basemap key for the Properties map. Since 25 Sep 2026 CARTO serves
+     no raster tiles without one — unkeyed requests come back as an "API KEY
+     REQUIRED" placeholder instead of a map. The parameter is "key", not
+     "api_key". Public by design like the others here: lock it to your domains
+     in the Basemaps dashboard, where a request from anywhere else gets a 403.
+     Hosts must match exactly, so list dossaniparadise.github.io and any custom
+     domain separately. */
+  const CARTO_API_KEY = "cb1_46fc_3_ca51f46a4902f3790e9e29c6";
+
   const APP_VERSION = "1.0";
 </script>
 
@@ -500,6 +509,7 @@ button.tile:hover{border-color:var(--accent);transform:translateY(-1px);box-shad
 .map-leg{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-mid)}
 .map-leg i{width:11px;height:11px;border-radius:50%;flex-shrink:0;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
 .map-note{padding:10px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--ink-mid)}
+.map-warn{background:rgba(234,115,23,.10);border-top-color:rgba(234,115,23,.35);color:var(--ink);line-height:1.55}
 .pm-wrap{background:none;border:none}
 .pm-pin{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:grid;place-items:center;cursor:pointer}
 .pm-pin span{color:#fff;font-weight:800;font-size:11px;text-shadow:0 1px 2px rgba(0,0,0,.45)}
@@ -2077,6 +2087,11 @@ function renderProperties(){
     const missing = rows.length - mapped.length;
     body.innerHTML =
       '<div class="map-wrap"><div class="map-canvas" id="propMapCanvas"></div>' +
+      '<div class="map-note map-warn hidden" id="mapKeyNote">⚠ The basemap tiles are being refused. ' +
+        'CARTO stopped serving raster tiles without a key in September 2026, so check that ' +
+        '<b>CARTO_API_KEY</b> near the top of this file is current and that this site\'s host is listed ' +
+        'on the key in the CARTO Basemaps dashboard — hosts must match exactly. The pins and everything ' +
+        'else on this page still work.</div>' +
       (missing ? '<div class="map-note">' + missing + ' of ' + rows.length +
         ' propert' + (missing === 1 ? "y has" : "ies have") + ' no coordinates on file, so ' +
         (missing === 1 ? "it isn't" : "they aren't") + ' pinned. FindMi holds them for stores; for anything ' +
@@ -2132,8 +2147,22 @@ async function drawPropMap(points){
   PROPMAP_SIG = sig;
 
   PROPMAP = L.map(host, { zoomControl: true, scrollWheelZoom: false });
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    { maxZoom: 19, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" }).addTo(PROPMAP);
+  const tiles = L.tileLayer(
+    "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=" +
+      encodeURIComponent(CARTO_API_KEY),
+    { maxZoom: 19, subdomains: "abcd",
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' });
+  // A refused key fails silently — tiles just never arrive and the map reads as
+  // broken. Say what happened instead, since the usual cause is a key that
+  // doesn't list this site's host.
+  let tileErrs = 0;
+  tiles.on("tileerror", () => {
+    if (++tileErrs !== 3) return;        // one or two misses are ordinary
+    const note = $("mapKeyNote");
+    if (note) note.classList.remove("hidden");
+  });
+  tiles.on("tileload", () => { tileErrs = 0; });
+  tiles.addTo(PROPMAP);
 
   const bounds = [];
   points.forEach(p => {
@@ -3931,6 +3960,30 @@ document.addEventListener("DOMContentLoaded", () => {
         from the coordinates FindMi already holds; for a property you added by
         hand, put them in with Edit (right-click the spot in Google Maps and the
         first line of the menu is the pair).
+
+        CARTO BASEMAP KEY. Since 25 September 2026 CARTO serves no raster tiles
+        without a key: an unkeyed request returns an "API KEY REQUIRED"
+        placeholder instead of map imagery. The key is CARTO_API_KEY at the top
+        of this file and rides on each tile URL as "?key=" — the parameter is
+        "key", NOT "api_key". If the tiles are refused three times in a row the
+        map shows an orange note saying so rather than sitting there blank.
+
+        Lock the key down in the CARTO Basemaps dashboard. A key with website
+        restrictions serves tiles only to the hosts you list and 403s everything
+        else, and hosts must match EXACTLY — "example.com" and "www.example.com"
+        are two entries, and "*.example.com" does not cover the bare domain. So
+        list dossaniparadise.github.io plus any custom domain you move to. Local
+        development needs its own key (one that lists localhost cannot also list
+        public sites). Don't set a "same-origin" referrer policy on the page:
+        that breaks image-tile layers, Leaflet's included.
+
+        The free allowance is counted per calendar month across all your keys,
+        raster and vector together: 5M tile requests for non-commercial use, 1M
+        for commercial. Attribution is a condition of the free tier and is
+        already wired into the layer.
+
+        FixMi draws its zone map from the same unkeyed CARTO URL, so it will be
+        showing the placeholder too until the key is added there as well.
 
      3. SECURITY RULES  (Firestore -> Rules -> paste -> Publish)
         This is the build you asked for: anyone you create in Firebase Auth can
